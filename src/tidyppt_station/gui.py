@@ -1,0 +1,351 @@
+"""The window: three tabs on the window of tidypptsdd, in the same plain look.
+
+1. 系统关注   tidypptsdd's AlertPanel, for the site chosen on 数据下载
+2. 数据下载   tidypptsdd's download page, with 所属场, one 数据文件夹 and 下载完自动监控
+3. 数据监控   tidypptsdm's desktop app, for one farm; the folders follow 数据下载
+
+When a download in the window is done, the monitor of the site's farm runs and its tab
+opens; the daily scheduled downloads do the same (see cli.run).
+"""
+
+from __future__ import annotations
+
+import queue
+from pathlib import Path
+
+from tidypptsdd import gui as sdd_gui
+from tidypptsdd.config import Config
+from tidypptsdm import gui as sdm_gui
+
+from ._version import __version__
+from . import settings
+
+TITLE = "测定站一站式软件"
+ALERTS, DOWNLOAD, MONITOR = 0, 1, 2
+
+
+class MonitorPanel(sdm_gui.App):
+    """tidypptsdm's window inside the 数据监控 tab, for the farm chosen at the top.
+
+    Its 导出文件夹 / 结果文件夹 are no longer picked: they are the farm's 原始数据 and
+    监控结果 in the data folder of 数据下载. The monitor reads the NonEmptyCSVs of
+    every site of the farm."""
+
+    def __init__(self, holder, station: "StationApp"):
+        # tidypptsdm's App calls root.title() and root.minsize(), which a frame does not have
+        holder.title = lambda *a, **k: None
+        holder.minsize = lambda *a, **k: None
+        self.station = station
+        style = station.ttk.Style()
+        theme = style.theme_use()
+        super().__init__(holder)
+        style.theme_use(theme)          # keep the look of the other two tabs
+        self._rebuild(holder.winfo_children()[0])
+
+    def _rebuild(self, main):
+        tk, ttk, st = self.tk, self.ttk, self.station
+        boxes = [w for w in main.winfo_children() if w.winfo_class() == "TLabelframe"]
+        data_box = next(w for w in boxes if str(w.cget("text")) == "数据")
+        for child in data_box.winfo_children():
+            child.destroy()
+        data_box.configure(text="数据（跟随“数据下载”页签的数据文件夹，每个场一个文件夹）")
+        pad = dict(padx=6, pady=4)
+        self.farm = tk.StringVar(value=st.station["monitor_farm"])
+        ttk.Label(data_box, text="场").grid(row=0, column=0, sticky="w", **pad)
+        top = ttk.Frame(data_box)
+        top.grid(row=0, column=1, columnspan=2, sticky="ew")
+        self.farm_box = ttk.Combobox(top, textvariable=self.farm, state="readonly", width=14)
+        self.farm_box.pack(side="left", padx=6)
+        self.farm_box.bind("<<ComboboxSelected>>", lambda e: self.show_farm())
+        ttk.Checkbutton(top, text="下载完成后自动运行监控", variable=st.auto_monitor,
+                        command=st.save_station).pack(side="left", padx=(16, 0))
+        self.sites_text = tk.StringVar()
+        ttk.Label(top, textvariable=self.sites_text, style="Muted.TLabel").pack(side="left", padx=(16, 0))
+        for row, (label, var) in enumerate((("原始数据", self.v_data), ("监控结果", self.v_out)), 1):
+            ttk.Label(data_box, text=label).grid(row=row, column=0, sticky="w", **pad)
+            ttk.Entry(data_box, textvariable=var, state="readonly").grid(row=row, column=1, sticky="ew", **pad)
+            ttk.Button(data_box, text="打开", command=lambda v=var: self.open_dir(v.get())).grid(
+                row=row, column=2, **pad)
+        ttk.Label(data_box, text="改位置请到“数据下载”页签的数据文件夹；同一个场的多个站点网站一起监控。",
+                  style="Muted.TLabel").grid(row=3, column=0, columnspan=3, sticky="w", **pad)
+        data_box.columnconfigure(1, weight=1)
+
+        # The daily scheduled download runs the monitor; tidypptsdm's own task is not needed.
+        sched = next((w for w in boxes if str(w.cget("text")) == "每天定时运行"), None)
+        if sched is not None:
+            box = ttk.LabelFrame(main, text="每天定时运行", padding=8)
+            box.pack(fill="x", pady=(10, 0), before=sched)
+            sched.destroy()
+            ttk.Label(box, text="在“数据下载”页签添加每天定时下载；勾选“下载完成后自动运行监控”后，"
+                                "每次下载完都会按这里的设置监控这个站点所属的场。",
+                      style="Muted.TLabel", wraplength=760, justify="left").pack(side="left", anchor="w")
+        # 用示例数据试一下 would point the folders elsewhere
+        for frame in main.winfo_children():
+            for button in frame.winfo_children():
+                if button.winfo_class() == "TButton" and str(button.cget("text")) == "用示例数据试一下":
+                    button.destroy()
+        self.status.set("选择场，然后点“运行监控”；下载完成后也会自动运行。")
+
+    # ------------------------------------------------------------------ farm
+    def show_farm(self, farm: str | None = None):
+        st = self.station
+        names = st.farm_names()
+        self.farm_box.configure(values=names)
+        farm = farm or self.farm.get() or (names[0] if names else "")
+        self.farm.set(farm)
+        st.station["monitor_farm"] = farm
+        root = st.data_root()
+        if not farm or not root:
+            self.v_data.set("")
+            self.v_out.set("")
+            self.sites_text.set("先在“数据下载”页签保存站点并选数据文件夹")
+            return
+        sites = settings.sites_of(farm, st.profile_names(), st.station) or [farm]
+        self.v_data.set(str(Path(root) / farm / settings.RAW))
+        self.v_out.set(str(settings.results_folder(root, farm)))
+        self.sites_text.set("站点：" + "、".join(sites))
+
+    @staticmethod
+    def open_dir(path: str):
+        if path and Path(path).is_dir():
+            sdd_gui.open_path(Path(path))
+
+    def _settings(self) -> dict:
+        from tidypptsdm._messages import Abort
+
+        self.show_farm()
+        if not self.farm.get():
+            raise Abort("还没有站点。请先在“数据下载”页签保存站点并选数据文件夹。")
+        if not Path(self.v_data.get()).is_dir():
+            raise Abort(f"场“{self.farm.get()}”还没有下载过数据：{self.v_data.get()} 不存在。")
+        settings.save(self.station.station)
+        return super()._settings()
+
+    def _work(self, s: dict) -> None:
+        st = self.station
+        files, clashes = settings.farm_files(st.data_root(), self.farm.get(), st.profile_names(), st.station)
+        if clashes:
+            self.q.put(("line", "⚠ 这些栋号在同一个场的多个站点都有数据，没有放进监控："
+                        + settings.clash_text(clashes), "warn"))
+        if not files:
+            self.q.put(("line", f"场“{self.farm.get()}”的原始数据里还没有数据文件（NonEmptyCSVs）。", "bad"))
+            self.q.put(("done", False, None, None, 0, 0))
+            return
+        super()._work({**s, "data": files})
+
+
+class StationApp(sdd_gui.App):
+    def __init__(self, root, config: Config):
+        self.station = settings.load()
+        super().__init__(root, config)
+        self.alerts.auto_refresh = self._alerts_auto_refresh
+        self._add_monitor()
+        self.tabs.insert(0, self.alerts_tab)     # 系统关注 first, opened at the start
+        self.tabs.select(ALERTS)
+        self.on_tab()
+
+    # ------------------------------------------------------------------ layout
+    def _build(self):
+        super()._build()
+        tk, ttk, v = self.tk, self.ttk, self.v
+        form = self.profile_box.master.master
+        # 所属场, on the right of the site's buttons (instead of the hint 如 一场、二场)
+        for hint in form.grid_slaves(row=0, column=2):
+            hint.destroy()
+        self.farm = tk.StringVar()
+        farm_box = ttk.Frame(form)
+        farm_box.grid(row=0, column=2, sticky="w", padx=(8, 0))
+        ttk.Label(farm_box, text="所属场").pack(side="left")
+        ttk.Entry(farm_box, textvariable=self.farm, width=10).pack(side="left", padx=(4, 0))
+        # 保存到 -> 数据文件夹, with where the chosen site's files go
+        for label in form.grid_slaves(row=8, column=0):
+            label.configure(text="数据文件夹")
+        for widget in form.grid_slaves(row=9):
+            widget.grid(row=10)
+        self.layout_text = tk.StringVar()
+        ttk.Label(form, textvariable=self.layout_text, style="Hint.TLabel").grid(
+            row=9, column=1, columnspan=2, sticky="w", pady=(0, 3))
+        for name in ("profile", "download_path"):
+            v[name].trace_add("write", lambda *_: self.update_layout())
+        self.farm.trace_add("write", lambda *_: self.update_layout())
+        # 下载完自动监控, on the right of 开始下载 / 停止 / 打开保存文件夹
+        self.auto_monitor = tk.BooleanVar(value=bool(self.station["monitor_after_download"]))
+        ttk.Checkbutton(self.start_button.master, text="下载完自动监控", variable=self.auto_monitor,
+                        command=self.save_station).pack(side="right")
+
+    def _add_monitor(self):
+        self.monitor_tab = self.ttk.Frame(self.tabs)
+        self.tabs.add(self.monitor_tab, text="  数据监控  ")
+        self.monitor = MonitorPanel(self.monitor_tab, self)
+        self.monitor.show_farm()
+
+    def on_tab(self):
+        """系统关注 shows the site chosen on 数据下载; 数据监控 that site's farm."""
+        if not getattr(self, "alerts", None):
+            return
+        current = self.tabs.index("current")
+        if current == ALERTS:
+            self.alerts.show_site(self.v["profile"].get().strip())
+        elif current == MONITOR and getattr(self, "monitor", None) and not self.monitor.busy:
+            self.monitor.show_farm(self.site_farm())
+
+    def _alerts_auto_refresh(self):
+        """tidypptsdd refreshes 系统关注 each minute while it is the second tab; here it is the first."""
+        alerts = self.alerts
+        try:
+            if self.tabs.index("current") == ALERTS and not alerts.busy:
+                alerts.refresh()
+        except Exception:  # noqa: BLE001 - the window is closing
+            return
+        alerts.win.after(60_000, alerts.auto_refresh)
+
+    # ------------------------------------------------------------------ farms and folders
+    def data_root(self) -> str:
+        return self.v["download_path"].get().strip()
+
+    def site_farm(self, site: str | None = None) -> str:
+        site = (site if site is not None else self.v["profile"].get()).strip()
+        if site == self.v["profile"].get().strip() and self.farm.get().strip():
+            return self.farm.get().strip()
+        return settings.farm_of(site, self.station) if site else ""
+
+    def farm_names(self) -> list[str]:
+        return settings.farms(self.profile_names(), self.station)
+
+    def site_folder(self, site: str) -> str:
+        root = self.data_root()
+        return str(settings.raw_folder(root, site, self.station)) if root and site else root
+
+    def update_layout(self):
+        site, root = self.v["profile"].get().strip(), self.data_root()
+        if not site or not root:
+            self.layout_text.set("每个场一个文件夹：原始数据（下载的 CSV）和监控结果（报告）")
+            return
+        farm = self.farm.get().strip() or site
+        s = {**self.station, "farms": {**self.station.get("farms", {}), site: farm}}
+        raw = settings.raw_folder(root, site, s).relative_to(root)
+        results = settings.results_folder(root, farm).relative_to(root)
+        self.layout_text.set(f"“{site}”下载到 {raw}，监控结果在 {results}（都在数据文件夹里）")
+
+    def save_station(self):
+        self.station["monitor_after_download"] = bool(self.auto_monitor.get())
+        settings.save(self.station)
+
+    # ------------------------------------------------------------------ sites
+    def load_profile(self, name: str):
+        super().load_profile(name)
+        if hasattr(self, "farm") and self.config.profile(name) is not None:
+            self.farm.set(settings.farm_of(name, self.station))
+
+    def new_profile(self):
+        super().new_profile()
+        self.farm.set("")
+
+    def save_profile(self, quiet: bool = False) -> bool:
+        from tkinter import messagebox
+
+        site = self.v["profile"].get().strip()
+        try:
+            farm = settings.check_farm_name(self.farm.get()) or site
+        except ValueError as error:
+            messagebox.showwarning("没有保存", str(error), parent=self.root)
+            return False
+        if not super().save_profile(quiet):
+            return False
+        farms = self.station.setdefault("farms", {})
+        if farm == site:
+            farms.pop(site, None)
+        else:
+            farms[site] = farm
+        self.save_station()
+        self.farm.set(farm)
+        if getattr(self, "monitor", None):
+            self.monitor.show_farm()
+        return True
+
+    def delete_profile(self):
+        site = self.v["profile"].get().strip()
+        super().delete_profile()
+        if self.config.profile(site) is None and site in self.station.get("farms", {}):
+            self.station["farms"].pop(site)
+            self.save_station()
+
+    # ------------------------------------------------------------------ download -> monitor
+    def checked_job(self, need_dates: bool = True):
+        job, total = super().checked_job(need_dates)
+        site = self.v["profile"].get().strip()
+        if not site:
+            raise ValueError("请先选择或保存站点：数据按站点所属的场存放。")
+        job.download_path = self.site_folder(site)
+        return job, total
+
+    def start(self):
+        self.downloading_site = self.v["profile"].get().strip()
+        super().start()
+
+    def start_monitor(self, site: str):
+        farm = self.site_farm(site)
+        self.append(f"→ 接着运行数据监控：场“{farm}”（结果见“数据监控”页签）…")
+        self.tabs.select(MONITOR)
+        self.monitor.show_farm(farm)
+        self.monitor.v_end.set("")      # up to the last day that was downloaded
+        self.monitor.run()
+
+    def pump(self):
+        from tkinter import messagebox
+
+        while True:
+            try:
+                kind, payload = self.messages.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "log":
+                self.append(payload)
+            elif kind == "done":
+                self.start_button.configure(state="normal")
+                self.stop_button.configure(state="disabled")
+                title, body, ok = payload
+                downloaded = title != "下载未完成" and not self.stop_event.is_set()
+                if downloaded and self.auto_monitor.get() and not self.monitor.busy:
+                    if not ok:
+                        messagebox.showwarning(title, body, parent=self.root)
+                    self.start_monitor(getattr(self, "downloading_site", ""))
+                else:
+                    (messagebox.showinfo if ok else messagebox.showwarning)(title, body, parent=self.root)
+        self.root.after(150, self.pump)
+
+
+def _schedule_folder(app: StationApp):
+    """所有定时任务's 同首页: the folder of the task's site, as the main window would use."""
+
+    def main_folder(dialog) -> str:
+        site = dialog.v["profile"].get().strip()
+        return app.site_folder(site) if site else app.data_root()
+
+    sdd_gui.ScheduleDialog.main_folder = main_folder
+
+
+def run_gui(autoclose_ms: int | None = None, on_ready=None) -> None:
+    """Open the window. autoclose_ms closes it again (self-test of the exe)."""
+    import tkinter as tk
+
+    settings.use_own_folder()
+    root = tk.Tk()
+    root.title(f"tidyppt-station {__version__} - {TITLE}")
+    StationApp.base_font, StationApp.mono_font = sdd_gui.apply_style(root)
+    root.geometry("880x930")
+    root.minsize(820, 820)
+    app = StationApp(root, Config.load())
+    _schedule_folder(app)
+    if on_ready:
+        on_ready(app)
+    if autoclose_ms:
+        root.after(autoclose_ms, root.destroy)
+    root.mainloop()
+
+
+def main() -> None:
+    from tidypptsdd._tkcheck import setup_tcl_tk
+
+    setup_tcl_tk()
+    run_gui()

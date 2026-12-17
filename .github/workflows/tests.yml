@@ -1,0 +1,29 @@
+name: tests
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions: read-all
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ".[test]"
+      - name: pytest (with a virtual display on Linux, for the window test)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pytest -q -rs
+      - name: pytest
+        if: runner.os == 'Windows'
+        run: pytest -q -rs

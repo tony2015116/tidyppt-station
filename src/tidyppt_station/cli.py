@@ -1,0 +1,143 @@
+"""Command line. Without arguments the window opens.
+
+    tidyppt-station.exe                         打开窗口
+    tidyppt-station.exe run --profile 一场       下载昨天的数据，下载完运行这个站点所属场的数据监控
+                                                （每天的定时下载任务用这个）
+    tidyppt-station.exe run --start 2024-02-18 --end 2024-02-19 --no-monitor
+    tidyppt-station.exe alerts --profile 一场    删除系统关注并记入历史（每 N 分钟的定时任务用这个）
+    tidyppt-station.exe monitor --farm 一场      只运行数据监控
+    tidyppt-station.exe selftest --out DIR      检查 exe 能否正常启动（打包后自测用）
+
+The options of run and alerts are those of tidypptsdd.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from ._version import __version__
+from . import settings
+
+
+def _monitor(farm: str | None, site: str | None, config_file: str | None, log_name: str | None,
+             append: bool) -> int:
+    from tidypptsdd import cli as sdd_cli
+    from tidypptsdd.config import Config
+
+    config = Config.load(Path(config_file) if config_file else None)
+    s = settings.load()
+    site = site or config.active_profile
+    farm = farm or settings.farm_of(site, s)
+    sites = [p.name for p in config.profiles]
+    handle, log = sdd_cli._open_log(log_name, append=append)
+    with handle:
+        if not config.download_path or not farm:
+            log("数据监控：还没有设置数据文件夹或站点，不运行监控。")
+            return 3
+        result = settings.monitor_farm(config.download_path, farm, sites, s, log)
+        if result is None:
+            return 3
+        log(f"数据监控完成。报告：{result['report']}")
+    return 0
+
+
+def run(argv: list[str]) -> int:
+    """tidypptsdd's run (download), then the monitor of the site's farm in the same log."""
+    from tidypptsdd import cli as sdd_cli
+
+    monitor = settings.load()["monitor_after_download"]
+    if "--no-monitor" in argv:
+        argv, monitor = [a for a in argv if a != "--no-monitor"], False
+    if "--monitor" in argv:
+        argv, monitor = [a for a in argv if a != "--monitor"], True
+    code = sdd_cli.main(argv)
+    if not monitor or code not in (0, 1):   # 2: nothing was downloaded (no password, no site, ...)
+        return code
+    args = sdd_cli._parser().parse_args(argv)
+    result = _monitor(None, args.profile, args.config, args.log, append=True)
+    return code or result
+
+
+def monitor_only(argv: list[str]) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="tidyppt-station monitor", description="只运行数据监控")
+    parser.add_argument("--farm", help="场（默认是窗口里最后选的站点所属的场）")
+    parser.add_argument("--config", help="设置文件（默认是窗口保存的设置）")
+    parser.add_argument("--log", help="日志名（日志写到 logs\\名字.log）")
+    args = parser.parse_args(argv)
+    return _monitor(args.farm, None, args.config, args.log, append=False)
+
+
+def selftest(out: str) -> int:
+    """The window opens, Playwright's driver is there, and the monitor writes a report."""
+    import tempfile
+
+    from tidypptsdd import cli as sdd_cli
+
+    code = sdd_cli.selftest(out)            # Tk and Playwright; also opens our window (see main)
+    lines = [f"tidyppt-station {__version__}", f"tidypptsdd selftest: {'ok' if code == 0 else 'FAILED'}"]
+    try:
+        lines += Path(out, "tidypptsdd-selftest.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        pass
+    ok = code == 0
+    try:
+        from tidypptsdm.datasets import write_example
+
+        with tempfile.TemporaryDirectory() as tmp:
+            write_example(Path(tmp) / "一场" / settings.RAW / "NonEmptyCSVs" / "1", "nedap")
+            seen: list[str] = []
+            result = settings.monitor_farm(tmp, "一场", ["一场"], settings.load(), seen.append)
+            written = result is not None and Path(result["report"]).exists()
+            lines.append(f"monitor on the example data: {'report written' if written else 'FAILED'}")
+            if not written:
+                lines += seen[-10:]
+            ok = ok and written
+    except Exception as error:  # noqa: BLE001
+        ok = False
+        lines.append(f"ERROR monitor: {type(error).__name__}: {error}")
+    Path(out).mkdir(parents=True, exist_ok=True)
+    Path(out, "tidyppt-station-selftest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return 0 if ok else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    settings.use_own_folder()
+    _use_our_window()
+    if not argv:
+        from .gui import run_gui
+
+        run_gui()
+        return 0
+    if sys.stdout is None:  # windowed exe: argparse needs somewhere to print
+        sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    command, rest = argv[0], argv[1:]
+    if command in ("--version", "-V"):
+        print(f"tidyppt-station {__version__}")
+        return 0
+    if command == "run":
+        return run(argv)
+    if command == "alerts":
+        from tidypptsdd import cli as sdd_cli
+
+        return sdd_cli.main(argv)
+    if command == "monitor":
+        return monitor_only(rest)
+    if command == "selftest":
+        out = rest[rest.index("--out") + 1] if "--out" in rest[:-1] else "."
+        return selftest(out)
+    print(__doc__)
+    return 0
+
+
+def _use_our_window() -> None:
+    """tidypptsdd's selftest opens its window through tidypptsdd.gui.run_gui: open ours."""
+    from tidypptsdd import gui as sdd_gui
+
+    from . import gui
+
+    sdd_gui.run_gui = gui.run_gui

@@ -1,0 +1,77 @@
+# tidyppt-station：测定站一站式软件
+
+把测定站日常要做的三件事放进一个 Windows 程序，**不需要安装 R 或 Python**：
+
+| 页签 | 做什么 | 来自 |
+| --- | --- | --- |
+| 1. 系统关注 | 立即或每 N 分钟删除“维护 > 系统关注”里的警报，并统计历史 | [tidypptsdd-py](https://github.com/tony2015116/tidypptsdd-py) |
+| 2. 数据下载 | 用 Chrome 或 Edge 逐个栋号、逐天下载 CSV，可每天定时 | [tidypptsdd-py](https://github.com/tony2015116/tidypptsdd-py) |
+| 3. 数据监控 | 采食、体重、未识别等日常监控，生成中文报告和表格 | [tidypptsdm-py](https://github.com/tony2015116/tidypptsdm-py) |
+
+![系统关注](docs/img/alerts.png)
+
+**下载完就监控**：勾选“下载完自动监控”后，点“开始下载”或每天的定时下载完成后，都会接着监控这个站点所属的场，报告写进这个场的“监控结果”文件夹。
+
+## 文件夹
+
+只需要在“数据下载”页签选一个**数据文件夹**，程序按“所属场”分开存放：
+
+```
+D:\测定站数据\                         ← 数据文件夹
+└─ 一场\                                ← 所属场（默认就是站点名）
+   ├─ 原始数据\
+   │  ├─ NonEmptyCSVs\101\location101_2026-12-16data_2026-12-17download.csv
+   │  ├─ EmptyCSVs\103\…
+   │  └─ 一场-西区\NonEmptyCSVs\301\…    ← 同一个场的另一个站点网站
+   └─ 监控结果\
+      ├─ 2026-12-16\index.html、monitor.xlsx
+      └─ 离场猪名单
+```
+
+- 站点 = 数据下载页签保存的一个测定站网站（网址 + 账号）。在站点旁边的“所属场”填同一个场名，几个站点网站的数据就放在同一个场里，并一起监控。
+- 同一个场的几个站点如果有相同的栋号，监控会提醒并先不放进这些栋号，免得把两台不同的测定站当成一台。
+
+![数据下载](docs/img/download.png)
+![数据监控](docs/img/monitor.png)
+
+## 使用
+
+1. 在 [Releases](https://github.com/tony2015116/tidyppt-station/releases) 下载 `tidyppt-station-windows.zip`，解压到固定的文件夹（如 `D:\tidyppt-station`），双击 `tidyppt-station.exe`。
+2. **数据下载**：选站点（或新建、填所属场并“保存站点”），填栋号或分组、日期，选数据文件夹，点“开始下载”。
+3. **数据监控**：下载完自动打开，显示监控结果，“打开报告”看报告；也可以选场后点“运行监控”。
+4. **系统关注**：打开程序时显示的第一页，用数据下载页签选的站点。
+
+### 定时任务
+
+- 每天定时下载：数据下载页签“添加定时”（站点要勾选“记住密码”）。下载完成后，如果勾选了“下载完自动监控”，就接着监控。
+- 定时删除系统关注：系统关注页签“开启定时”。
+
+任务在 Windows 任务计划程序的 `tidyppt-station` 文件夹里，电脑需开机并登录。
+
+### 设置
+
+保存在 `%APPDATA%\tidyppt-station\`，与 tidypptsdd.exe、tidypptsdm.exe 互不影响：
+
+- `config.json`：站点、密码（Windows 加密）、分组、定时任务
+- `monitor.json`：数据监控的设置
+- `station.json`：所属场、下载完自动监控
+- `系统关注历史.csv`、`logs\`
+
+第一次打开时，会把 tidypptsdd 已保存的站点、密码、分组、系统关注历史和 tidypptsdm 的监控设置复制过来；它们原来的定时任务不会复制，仍由原来的程序运行。
+
+### 命令行
+
+```
+tidyppt-station.exe run --profile 一场            下载昨天的数据，再监控一场
+tidyppt-station.exe run --start 2024-02-18 --end 2024-02-19 --no-monitor
+tidyppt-station.exe alerts --profile 一场         删除系统关注
+tidyppt-station.exe monitor --farm 一场           只运行数据监控
+```
+
+## 开发
+
+```
+pip install -e ".[test]"
+pytest
+pyinstaller --noconfirm packaging/tidyppt-station.spec
+```

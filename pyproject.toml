@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tidyppt-station"
+dynamic = ["version"]
+description = "One window for pig performance test stations: 系统关注, 数据下载 and 数据监控"
+readme = "README.md"
+license-files = ["LICENSE"]
+authors = [{ name = "Meng Guo", email = "tony2015116@163.com" }]
+requires-python = ">=3.10"
+dependencies = [
+  # 系统关注 and 数据下载: tidypptsdd 0.2.4 (two tabs, Velos 2024 系统关注), tidypptsdd-py PR 2.
+  # Move to a tag once 0.2.4 is released.
+  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@6ba7135b1c990a4773748c1b7f4aabb9c46e78ca",
+  # 数据监控
+  "tidypptsdm>=1.1.5",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+exe = ["pyinstaller>=6.0"]
+
+[project.scripts]
+tidyppt-station = "tidyppt_station.cli:main"
+
+[project.gui-scripts]
+tidyppt-station-gui = "tidyppt_station.gui:main"
+
+[project.urls]
+Source = "https://github.com/tony2015116/tidyppt-station"
+
+[tool.hatch.version]
+path = "src/tidyppt_station/_version.py"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tidyppt_station"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
