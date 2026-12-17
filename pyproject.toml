@@ -11,9 +11,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Meng Guo", email = "tony2015116@163.com" }]
 requires-python = ">=3.10"
 dependencies = [
-  # 系统关注 and 数据下载: tidypptsdd 0.2.4 (two tabs, Velos 2024 系统关注), tidypptsdd-py PR 2.
-  # Move to a tag once 0.2.4 is released.
-  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@6ba7135b1c990a4773748c1b7f4aabb9c46e78ca",
+  # 系统关注 and 数据下载: tidypptsdd 0.2.4 (two tabs, Velos 2024 系统关注), main of tidypptsdd-py.
+  # Move to @v0.2.4 once that release is tagged.
+  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@0dfa5340ec23e7e9f7017c0b658db0a66606f7b2",
   # 数据监控
   "tidypptsdm>=1.1.5",
 ]
