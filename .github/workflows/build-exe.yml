@@ -13,7 +13,7 @@ permissions:
 
 env:
   # the mock station website of tidypptsdd-py, at the commit this package depends on
-  MOCK_SITE: https://raw.githubusercontent.com/tony2015116/tidypptsdd-py/939f97e634835e8d2dfabd5046eda983ab95b33b/tests/mock_site.py
+  MOCK_SITE: https://raw.githubusercontent.com/tony2015116/tidypptsdd-py/3823ffe315d9759731b2a56262b8c3b6614b25ed/tests/mock_site.py
 
 jobs:
   windows:
