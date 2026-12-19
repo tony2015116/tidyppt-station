@@ -164,3 +164,50 @@ def test_window_tabs_and_folders(appdata):
     assert out["data"] == str(appdata / "data" / "一场" / "原始数据")
     assert out["out"] == str(appdata / "data" / "一场" / "监控结果")
     assert settings.load()["farms"] == {"西区": "一场"}
+
+
+def test_farm_waits_for_all_its_tasks(appdata):
+    import datetime as dt
+
+    from tidyppt_station import settings
+
+    settings.use_own_folder()
+    s = {"farms": {"二区": "一场"}}
+    sites = ["一场", "二区", "二场"]
+    schedules = [{"name": "一区早", "profile": "一场"}, {"name": "一区晚", "profile": "一场"},
+                 {"name": "二区", "profile": "二区"}, {"name": "二场", "profile": "二场"}]
+    settings.mark_downloaded("一场", "一区早")
+    assert settings.still_waiting("一场", sites, schedules, s, task="一区早") == ["定时任务“一区晚”", "定时任务“二区”"]
+    settings.mark_downloaded("一场", "一区晚")
+    settings.mark_downloaded("二区", "二区")
+    assert settings.still_waiting("一场", sites, schedules, s, task="二区") == []
+    # yesterday's downloads do not count
+    tomorrow = dt.date.today() + dt.timedelta(days=1)
+    assert settings.still_waiting("一场", sites, schedules, s, task="二区", day=tomorrow)
+    # in the window: every site of the farm downloaded today
+    assert settings.still_waiting("一场", sites, [], s) == []
+    assert settings.still_waiting("二场", sites, [], s) == ["站点“二场”"]
+    assert "还差 站点“二场”" in settings.waiting_text("二场", ["站点“二场”"])
+
+
+def test_scheduled_run_monitors_after_the_last_task_of_the_farm(appdata, monkeypatch):
+    from tidypptsdd import cli as sdd_cli
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import cli, settings
+
+    settings.use_own_folder()
+    Config(profiles=[Profile(name="一区"), Profile(name="二区")], download_path=str(appdata / "data"),
+           schedules=[{"name": "一区", "profile": "一区", "time": "07:30"},
+                      {"name": "二区", "profile": "二区", "time": "07:50"}]).save()
+    settings.save({**settings.load(), "farms": {"一区": "一场", "二区": "一场"}})
+    monitored = []
+    monkeypatch.setattr(sdd_cli, "main", lambda argv: 0)
+    monkeypatch.setattr(settings, "monitor_farm",
+                        lambda root, farm, sites, s, log: monitored.append(farm) or {"report": "r"})
+    assert cli.main(["run", "--profile", "一区", "--log", "一区"]) == 0
+    assert monitored == []
+    log = (appdata / "appdata" / "tidyppt-station" / "logs" / "一区.log").read_text(encoding="utf-8")
+    assert "还差 定时任务“二区”" in log
+    assert cli.main(["run", "--profile", "二区", "--log", "二区"]) == 0
+    assert monitored == ["一场"]
