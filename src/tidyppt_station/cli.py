@@ -1,7 +1,7 @@
 """Command line. Without arguments the window opens.
 
     tidyppt-station.exe                         打开窗口
-    tidyppt-station.exe run --profile 一场       下载昨天的数据，下载完运行这个站点所属场的数据监控
+    tidyppt-station.exe run --profile 一场       下载昨天的数据；这个站点所属的场今天全部下载完后，运行数据监控
                                                 （每天的定时下载任务用这个）
     tidyppt-station.exe run --start 2024-02-18 --end 2024-02-19 --no-monitor
     tidyppt-station.exe alerts --profile 一场    删除系统关注并记入历史（每 N 分钟的定时任务用这个）
@@ -22,7 +22,10 @@ from . import settings
 
 
 def _monitor(farm: str | None, site: str | None, config_file: str | None, log_name: str | None,
-             append: bool) -> int:
+             append: bool, after_download: bool = False) -> int:
+    """Monitor a farm. after_download: a download of `site` just finished (as the task
+    `log_name`, if that is a daily task); the farm is monitored only when all of it
+    has been downloaded today."""
     from tidypptsdd import cli as sdd_cli
     from tidypptsdd.config import Config
 
@@ -33,6 +36,12 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
     sites = [p.name for p in config.profiles]
     handle, log = sdd_cli._open_log(log_name, append=append)
     with handle:
+        if after_download:
+            task = log_name if config.schedule(log_name or "") else None
+            waiting = settings.still_waiting(farm, sites, config.schedules, s, task=task)
+            if waiting:
+                log(settings.waiting_text(farm, waiting))
+                return 0
         if not config.download_path or not farm:
             log("数据监控：还没有设置数据文件夹或站点，不运行监控。")
             return 3
@@ -44,7 +53,8 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
 
 
 def run(argv: list[str]) -> int:
-    """tidypptsdd's run (download), then the monitor of the site's farm in the same log."""
+    """tidypptsdd's run (download), then, once the whole farm is downloaded today, the
+    monitor of the site's farm in the same log."""
     from tidypptsdd import cli as sdd_cli
 
     monitor = settings.load()["monitor_after_download"]
@@ -53,11 +63,22 @@ def run(argv: list[str]) -> int:
     if "--monitor" in argv:
         argv, monitor = [a for a in argv if a != "--monitor"], True
     code = sdd_cli.main(argv)
-    if not monitor or code not in (0, 1):   # 2: nothing was downloaded (no password, no site, ...)
+    if code not in (0, 1):   # 2: nothing was downloaded (no password, no site, ...)
         return code
     args = sdd_cli._parser().parse_args(argv)
-    result = _monitor(None, args.profile, args.config, args.log, append=True)
+    _mark_downloaded(args)
+    if not monitor:
+        return code
+    result = _monitor(None, args.profile, args.config, args.log, append=True, after_download=True)
     return code or result
+
+
+def _mark_downloaded(args) -> None:
+    from tidypptsdd.config import Config
+
+    config = Config.load(Path(args.config) if args.config else None)
+    site = args.profile or config.active_profile
+    settings.mark_downloaded(site, args.log if config.schedule(args.log or "") else None)
 
 
 def monitor_only(argv: list[str]) -> int:

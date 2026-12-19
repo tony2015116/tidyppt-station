@@ -177,6 +177,68 @@ def clash_text(clashes: dict[str, list[str]]) -> str:
     return "；".join(f"栋号 {st} 在 {'、'.join(at)}" for st, at in sorted(clashes.items()))
 
 
+# ---------------------------------------------------------------- whole farm downloaded today?
+#
+# A farm is monitored once, after all of it has been downloaded on a day:
+# - after a daily scheduled download: when every daily download task of the farm's
+#   sites has finished today (two tasks of one site count as two);
+# - after a download in the window: when every site of the farm has been downloaded
+#   today (in the window or by a task).
+# Each finished download leaves a small file with the date in 下载记录\, one per task
+# and one per site: tasks running at the same time never overwrite each other's record.
+
+DONE_FOLDER = "下载记录"
+
+
+def _done_file(kind: str, name: str) -> Path:
+    safe = "".join("_" if c in '\\/:*?"<>|' else c for c in name)
+    return folder() / DONE_FOLDER / f"{kind}-{safe}.txt"
+
+
+def mark_downloaded(site: str, task: str | None = None, day=None) -> None:
+    import datetime as dt
+
+    text = (day or dt.date.today()).isoformat()
+    for kind, name in (("site", site), ("task", task)):
+        if name:
+            path = _done_file(kind, name)
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            except OSError:
+                pass
+
+
+def downloaded_today(kind: str, name: str, day=None) -> bool:
+    import datetime as dt
+
+    try:
+        text = _done_file(kind, name).read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return text == (day or dt.date.today()).isoformat()
+
+
+def farm_tasks(farm: str, schedules: list[dict], s: dict) -> list[str]:
+    return [t["name"] for t in schedules if t.get("name") and farm_of(t.get("profile", ""), s) == farm]
+
+
+def still_waiting(farm: str, sites: list[str], schedules: list[dict], s: dict,
+                  task: str | None = None, day=None) -> list[str]:
+    """What the farm still waits for today before it is monitored ([] = monitor now).
+    With `task`, a scheduled download just finished: the other tasks of the farm;
+    without, a download in the window: the other sites of the farm."""
+    if task:
+        return [f"定时任务“{t}”" for t in farm_tasks(farm, schedules, s)
+                if not downloaded_today("task", t, day)]
+    return [f"站点“{site}”" for site in sites_of(farm, sites, s) if not downloaded_today("site", site, day)]
+
+
+def waiting_text(farm: str, waiting: list[str]) -> str:
+    return (f"场“{farm}”还没有全部下载完（今天还差 {'、'.join(waiting)}），先不监控；"
+            "都下载完后自动监控。也可以在“数据监控”页签点“运行监控”。")
+
+
 # ---------------------------------------------------------------- monitor
 
 class LogSink:

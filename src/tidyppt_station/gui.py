@@ -57,17 +57,18 @@ class MonitorPanel(sdm_gui.App):
         self.farm_box = ttk.Combobox(top, textvariable=self.farm, state="readonly", width=14)
         self.farm_box.pack(side="left", padx=6)
         self.farm_box.bind("<<ComboboxSelected>>", lambda e: self.show_farm())
-        ttk.Checkbutton(top, text="下载完成后自动运行监控", variable=st.auto_monitor,
-                        command=st.save_station).pack(side="left", padx=(16, 0))
+        # 下载完自动监控 is set on 数据下载 only; here it is shown, with what the farm waits for
+        self.auto_text = tk.StringVar()
+        ttk.Label(top, textvariable=self.auto_text, style="Muted.TLabel").pack(side="left", padx=(16, 0))
+        st.auto_monitor.trace_add("write", lambda *_: self.show_farm())
         self.sites_text = tk.StringVar()
-        ttk.Label(top, textvariable=self.sites_text, style="Muted.TLabel").pack(side="left", padx=(16, 0))
+        ttk.Label(data_box, textvariable=self.sites_text, style="Muted.TLabel").grid(
+            row=3, column=0, columnspan=3, sticky="w", **pad)
         for row, (label, var) in enumerate((("原始数据", self.v_data), ("监控结果", self.v_out)), 1):
             ttk.Label(data_box, text=label).grid(row=row, column=0, sticky="w", **pad)
             ttk.Entry(data_box, textvariable=var, state="readonly").grid(row=row, column=1, sticky="ew", **pad)
             ttk.Button(data_box, text="打开", command=lambda v=var: self.open_dir(v.get())).grid(
                 row=row, column=2, **pad)
-        ttk.Label(data_box, text="改位置请到“数据下载”页签的数据文件夹；同一个场的多个站点网站一起监控。",
-                  style="Muted.TLabel").grid(row=3, column=0, columnspan=3, sticky="w", **pad)
         data_box.columnconfigure(1, weight=1)
 
         # The daily scheduled download runs the monitor; tidypptsdm's own task is not needed.
@@ -76,8 +77,8 @@ class MonitorPanel(sdm_gui.App):
             box = ttk.LabelFrame(main, text="每天定时运行", padding=8)
             box.pack(fill="x", pady=(10, 0), before=sched)
             sched.destroy()
-            ttk.Label(box, text="在“数据下载”页签添加每天定时下载；勾选“下载完成后自动运行监控”后，"
-                                "每次下载完都会按这里的设置监控这个站点所属的场。",
+            ttk.Label(box, text="在“数据下载”页签添加每天定时下载，并勾选“全场下载完自动监控”：同一个场的"
+                                "所有定时下载当天都完成后，按这里的设置监控一次这个场。",
                       style="Muted.TLabel", wraplength=760, justify="left").pack(side="left", anchor="w")
         # 用示例数据试一下 would point the folders elsewhere
         for frame in main.winfo_children():
@@ -103,7 +104,10 @@ class MonitorPanel(sdm_gui.App):
         sites = settings.sites_of(farm, st.profile_names(), st.station) or [farm]
         self.v_data.set(str(Path(root) / farm / settings.RAW))
         self.v_out.set(str(settings.results_folder(root, farm)))
-        self.sites_text.set("站点：" + "、".join(sites))
+        self.auto_text.set("全场下载完自动监控：" + ("已开启" if st.auto_monitor.get() else "未开启")
+                           + "（在“数据下载”页签设置）")
+        self.sites_text.set("同一个场的站点一起监控，今天的下载：" + "　".join(
+            f"{site} {'✓ 已下载' if settings.downloaded_today('site', site) else '○ 还没下载'}" for site in sites))
 
     @staticmethod
     def open_dir(path: str):
@@ -170,7 +174,7 @@ class StationApp(sdd_gui.App):
         self.farm.trace_add("write", lambda *_: self.update_layout())
         # 下载完自动监控, on the right of 开始下载 / 停止 / 打开保存文件夹
         self.auto_monitor = tk.BooleanVar(value=bool(self.station["monitor_after_download"]))
-        ttk.Checkbutton(self.start_button.master, text="下载完自动监控", variable=self.auto_monitor,
+        ttk.Checkbutton(self.start_button.master, text="全场下载完自动监控", variable=self.auto_monitor,
                         command=self.save_station).pack(side="right")
 
     def _add_monitor(self):
@@ -279,6 +283,8 @@ class StationApp(sdd_gui.App):
         job.download_path = self.site_folder(site)
         return job, total
 
+    downloading_site = ""
+
     def start(self):
         self.downloading_site = self.v["profile"].get().strip()
         super().start()
@@ -290,6 +296,26 @@ class StationApp(sdd_gui.App):
         self.monitor.show_farm(farm)
         self.monitor.v_end.set("")      # up to the last day that was downloaded
         self.monitor.run()
+
+    def after_download(self, site: str) -> list[str] | None:
+        """A download in the window is done. With 全场下载完自动监控 the farm is monitored
+        once all its sites are downloaded today. Returns what the farm still waits for,
+        [] when the monitor started, None when there is no monitor this time."""
+        settings.mark_downloaded(site)
+        farm = self.site_farm(site)
+        if self.monitor.farm.get() == farm and not self.monitor.busy:
+            self.monitor.show_farm(farm)
+        if not self.auto_monitor.get():
+            return None
+        waiting = settings.still_waiting(farm, self.profile_names(), [], self.station)
+        if waiting:
+            self.append(settings.waiting_text(farm, waiting))
+            return None
+        if self.monitor.busy:
+            self.append("数据监控正在运行，这次下载完不再另外监控。")
+            return None
+        self.start_monitor(site)
+        return []
 
     def pump(self):
         from tkinter import messagebox
@@ -306,12 +332,11 @@ class StationApp(sdd_gui.App):
                 self.stop_button.configure(state="disabled")
                 title, body, ok = payload
                 downloaded = title != "下载未完成" and not self.stop_event.is_set()
-                if downloaded and self.auto_monitor.get() and not self.monitor.busy:
-                    if not ok:
-                        messagebox.showwarning(title, body, parent=self.root)
-                    self.start_monitor(getattr(self, "downloading_site", ""))
-                else:
+                waiting = self.after_download(self.downloading_site) if downloaded else None
+                if waiting is None:
                     (messagebox.showinfo if ok else messagebox.showwarning)(title, body, parent=self.root)
+                elif not ok:
+                    messagebox.showwarning(title, body, parent=self.root)
         self.root.after(150, self.pump)
 
 
