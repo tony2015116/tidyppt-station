@@ -62,6 +62,23 @@ jobs:
           if (-not $files) { Write-Output "::error::no CSV in $raw/NonEmptyCSVs"; exit 1 }
           # the mock site's files are not real station exports: the monitor must start and say why it stops
           if (-not (Select-String -Path $log -Pattern "开始数据监控" -Quiet)) { Write-Output "::error::the monitor did not start"; exit 1 }
+          # 按场定时: the same site as a farm task (password saved with Windows DPAPI)
+          python -c @"
+          from tidyppt_station import settings, farmtask
+          settings.use_own_folder()
+          from tidypptsdd.config import Config
+          c = Config.load()
+          c.profiles[0].set_password('secret')
+          c.set_schedule(farmtask.make_entry('ft', '23:59', '一场', [{'profile': '西区', 'locations': '606'}], 'edge'))
+          c.save()
+          "@
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item Env:NEDAP_PASSWORD
+          $p = Start-Process -Wait -PassThru -FilePath "dist/tidyppt-station/tidyppt-station.exe" -ArgumentList "run", "--start", "2024-02-19", "--log", "ft", "--farm-task", "ft"
+          $log = "$env:APPDATA/tidyppt-station/logs/ft.log"
+          Get-Content $log -Encoding utf8 | ForEach-Object { Write-Output "::notice title=farm-task::$_" }
+          if (-not (Select-String -Path $log -Pattern "完成。1/1 个站点" -Quiet)) { Write-Output "::error::the farm task did not finish"; exit 1 }
+          if (-not (Test-Path "$raw/NonEmptyCSVs/606")) { Write-Output "::error::no 606 files"; exit 1 }
           Stop-Process -Id $site.Id
       - name: Zip
         shell: pwsh

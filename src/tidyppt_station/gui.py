@@ -172,6 +172,20 @@ class StationApp(sdd_gui.App):
         for name in ("profile", "download_path"):
             v[name].trace_add("write", lambda *_: self.update_layout())
         self.farm.trace_add("write", lambda *_: self.update_layout())
+        # 按场定时: the daily task downloads this site only, or every site of its farm in turn
+        sched = self.schedule_button.master
+        self.schedule_scope = tk.StringVar(value="site")
+        scope = ttk.Frame(sched)
+        scope.pack(side="bottom", fill="x", pady=(8, 0), before=sched.winfo_children()[0])
+        ttk.Label(scope, text="范围").pack(side="left")
+        self.scope_site = ttk.Radiobutton(scope, value="site", variable=self.schedule_scope)
+        self.scope_site.pack(side="left", padx=(6, 12))
+        self.scope_farm = ttk.Radiobutton(scope, value="farm", variable=self.schedule_scope)
+        self.scope_farm.pack(side="left")
+        for name in ("profile", "locations"):
+            v[name].trace_add("write", lambda *_: self.update_scope())
+        self.farm.trace_add("write", lambda *_: self.update_scope())
+        self.schedule_scope.trace_add("write", lambda *_: self.scope_name())
         # 下载完自动监控, on the right of 开始下载 / 停止 / 打开保存文件夹
         self.auto_monitor = tk.BooleanVar(value=bool(self.station["monitor_after_download"]))
         ttk.Checkbutton(self.start_button.master, text="全场下载完自动监控", variable=self.auto_monitor,
@@ -230,6 +244,49 @@ class StationApp(sdd_gui.App):
         raw = settings.raw_folder(root, site, s).relative_to(root)
         results = settings.results_folder(root, farm).relative_to(root)
         self.layout_text.set(f"“{site}”下载到 {raw}，监控结果在 {results}（都在数据文件夹里）")
+
+    def update_scope(self):
+        site = self.v["profile"].get().strip()
+        farm = self.farm.get().strip() or site
+        s = {**self.station, "farms": {**self.station.get("farms", {}), site: farm}}
+        sites = settings.sites_of(farm, self.profile_names(), s) if farm else []
+        if site and site not in sites:
+            sites.append(site)
+        self.scope_site.configure(text=f"当前站点“{site}”" if site else "当前站点")
+        order = " → ".join(sites)
+        self.scope_farm.configure(text=f"整个场“{farm}”（{order}，依次下载，全部下完后监控）" if farm
+                                  else "整个场（依次下载场里的每个站点）")
+
+    def scope_name(self):
+        """The task's default name: 一场全场 for the whole farm, else the first station or group."""
+        if self.schedule_scope.get() == "farm":
+            self.v["schedule_name"].set(f"{self.site_farm()}全场")
+        else:
+            self.v["schedule_name"].set(self.v["locations"].get().strip().split(" ")[0])
+
+    def make_schedule(self):
+        if self.schedule_scope.get() != "farm":
+            return super().make_schedule()
+        from tkinter import messagebox
+
+        from . import farmtask
+
+        site = self.v["profile"].get().strip()
+        if not site or self.config.profile(site) is None:
+            messagebox.showwarning("没有设置定时", "请先保存站点。", parent=self.root)
+            return
+        if not self.save_profile(quiet=True):
+            return
+        self.remember_choices()
+        self.config.save()
+        farm = self.site_farm(site)
+        name = self.v["schedule_name"].get().strip() or f"{farm}全场"
+        return farmtask.AddFarmTask(self, farm, name, self.v["schedule_time"].get().strip())
+
+    def manage_schedules(self):
+        from . import farmtask
+
+        return farmtask.schedule_dialog_class()(self)
 
     def save_station(self):
         self.station["monitor_after_download"] = bool(self.auto_monitor.get())

@@ -57,6 +57,10 @@ def run(argv: list[str]) -> int:
     monitor of the site's farm in the same log."""
     from tidypptsdd import cli as sdd_cli
 
+    from . import farmtask
+
+    if farmtask.FARM_ARG in argv:
+        return farmtask.run(argv)
     monitor = settings.load()["monitor_after_download"]
     if "--no-monitor" in argv:
         argv, monitor = [a for a in argv if a != "--no-monitor"], False

@@ -211,3 +211,98 @@ def test_scheduled_run_monitors_after_the_last_task_of_the_farm(appdata, monkeyp
     assert "还差 定时任务“二区”" in log
     assert cli.main(["run", "--profile", "二区", "--log", "二区"]) == 0
     assert monitored == ["一场"]
+
+
+def test_farm_task_downloads_each_site_then_monitors(appdata, monkeypatch):
+    from tidypptsdd import downloader, schedule
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import cli, farmtask, settings
+
+    settings.use_own_folder()
+    monkeypatch.setattr(Profile, "password", lambda self: "pw")
+    sites = [{"profile": "西区", "locations": "301"}, {"profile": "一场", "locations": "101 102"}]
+    entry = farmtask.make_entry("全场", "07:30", "一场", sites, "edge")
+    assert entry["profile"] == "西区" and entry["locations"] == "西区：301　一场：101 102"
+    config = Config(profiles=[Profile(name="一场", password_blob="x"), Profile(name="西区", password_blob="x"),
+                              Profile(name="空", password_blob="")],
+                    download_path=str(appdata / "data"), schedules=[entry])
+    config.save()
+    farmtask.check_entry(entry, config)
+    bad = farmtask.make_entry("x", "07:30", "一场", [{"profile": "空", "locations": "1"}], "edge")
+    with pytest.raises(ValueError, match="记住密码"):
+        farmtask.check_entry(bad, config)
+    registered = {}
+    monkeypatch.setattr(schedule, "schedule_daily", lambda name, time, args: registered.update(name=name, args=args))
+    farmtask.register(entry)
+    assert registered == {"name": "全场", "args": ["--farm-task", "全场"]}
+
+    settings.save({**settings.load(), "farms": {"西区": "一场"}})
+    calls, monitored = [], []
+
+    def fake_download(job, log, stop=None):
+        calls.append((job.locations, job.download_path, job.date_start))
+        log("✓ 栋号 1：有数据")
+        return 1, 0, ([] if len(calls) == 1 else ["✗ 栋号 102 失败"])
+
+    monkeypatch.setattr(downloader, "run_download", fake_download)
+    monkeypatch.setattr(settings, "monitor_farm",
+                        lambda root, farm, sites, s, log: monitored.append(farm) or {"report": "r"})
+    code = cli.main(["run", "--days-ago", "1", "--log", "全场", "--farm-task", "全场"])
+    assert code == 1                                     # one file failed
+    root = appdata / "data" / "一场" / "原始数据"
+    assert [c[:2] for c in calls] == [("301", str(root / "西区")), ("101 102", str(root))]
+    assert monitored == ["一场"]
+    log = (appdata / "appdata" / "tidyppt-station" / "logs" / "全场.log").read_text(encoding="utf-8")
+    assert "站点 1/2：西区" in log and "完成。2/2 个站点，有数据 2 个，无数据 0 个，失败 1 个。" in log
+    assert settings.downloaded_today("site", "西区") and settings.downloaded_today("task", "全场")
+    assert Config.load().download_path == str(appdata / "data")   # the data folder is not changed
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_window_farm_task(appdata, monkeypatch):
+    from tidypptsdd import schedule
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import farmtask, gui, settings
+
+    settings.use_own_folder()
+    monkeypatch.setattr(schedule, "schedule_daily", lambda *a, **k: [])
+    monkeypatch.setattr(schedule, "task_status", lambda: {})
+    monkeypatch.setattr(Profile, "remembers_password", property(lambda self: True))
+    from tkinter import messagebox
+
+    def no_box(*args, **kwargs):
+        raise AssertionError(args)
+
+    monkeypatch.setattr(messagebox, "showwarning", no_box)
+    Config(profiles=[Profile(name="一场", url="http://a", username="a", password_blob="x"),
+                     Profile(name="西区", url="http://b", username="b", password_blob="x")],
+           active_profile="一场", download_path=str(appdata / "data"), locations="101",
+           groups={"b2": "301-302"}).save()
+    settings.save({**settings.load(), "farms": {"西区": "一场"}})
+    out = {}
+
+    def ready(app):
+        out["farm_text"] = app.scope_farm.cget("text")
+        app.schedule_scope.set("farm")
+        dialog = app.make_schedule()
+        out["rows"] = dialog.rows.get()
+        dialog.rows.rows[1]["var"].set("b2")
+        dialog.rows.move(1, -1)
+        dialog.add()
+        out["entry"] = app.config.schedule("一场全场")
+        d = app.manage_schedules()
+        d.fill({})
+        d.tree.selection_set("一场全场")
+        d.show()
+        out["column"] = d.tree.set("一场全场", "profile")
+        out["shown"] = d.site_rows.get()
+
+    gui.run_gui(autoclose_ms=300, on_ready=ready)
+    assert "一场 → 西区" in out["farm_text"]
+    assert out["rows"] == [{"profile": "一场", "locations": "101"}, {"profile": "西区", "locations": ""}]
+    assert out["entry"]["sites"] == [{"profile": "西区", "locations": "b2"}, {"profile": "一场", "locations": "101"}]
+    assert out["column"] == "全场：一场"
+    assert out["shown"] == out["entry"]["sites"]
+    assert farmtask.is_farm_task(Config.load().schedule("一场全场"))
