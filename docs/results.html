@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>监控结果解读 · tidyppt-station</title>
+<meta name="claude:search" content="tidyppt-station 数据监控结果的完整解读：结果文件夹里的每个文件，HTML 报告的总览、今日待办、测定站页面和四种图，九种警报的条件和处理办法，Excel 工作簿每个工作表和每一列的含义。配有报告截图，像一本用户手册的一章。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<nav class="top"><div class="wrap">
+  <b><a href="index.html" style="color:inherit;text-decoration:none">tidyppt-station</a></b>
+  <div class="scroll">
+    <a href="index.html">← 使用说明</a><a href="#files">文件</a><a href="#daily">每天怎么看</a><a href="#log">运行信息</a><a href="#overview">报告总览</a><a href="#alerts">警报</a><a href="#station">测定站页</a><a href="#plots">四种图</a><a href="#excel">Excel</a><a href="#columns">列的含义</a><a href="#removed">离场猪</a><a href="#patterns">异常判断</a>
+  </div>
+</div></nav>
+
+<header class="hero"><div class="wrap">
+  <div>
+    <span class="tag">数据监控 · 结果解读</span>
+    <h1>监控结果的每个文件、每张图、每一列</h1>
+    <p class="lede">数据监控每次生成一份 HTML 报告和一个 Excel 工作簿。这一页说明它们各写了什么、警报在什么条件下出现、看到异常该先查哪里。</p>
+    <div class="btns">
+      <a class="btn main" href="#daily">每天 3 步看结果</a>
+      <a class="btn" href="#alerts">九种警报</a>
+    </div>
+    <div class="facts"><span>index.html 报告</span><span>monitor.xlsx 表格</span><span>离场猪.txt</span><span>tidypptsdm.log</span></div>
+  </div>
+  <figure><img class="shot" src="img/report-overview.png" alt="报告首页：提示条和今日待办" width="1100" height="900"></figure>
+</div></header>
+
+<section id="files"><div class="wrap two wide">
+  <div>
+    <h2>结果文件夹里有什么</h2>
+    <p>每个场一个“监控结果”文件夹，就在数据下载页签选的数据文件夹里（数据监控页签的“监控结果 → 打开”也能直接打开它）。每运行一次，按<b>监控的最后一天</b>建一个日期文件夹；同一天再运行会覆盖这一天的结果。</p>
+    <dl class="cols">
+      <dt>index.html</dt><dd>报告。双击用浏览器打开，第一页是总览，后面每台测定站一页。</dd>
+      <dt>img\</dt><dd>报告用的图，每台测定站 4 张 PNG。报告要和它放在一起才显示图。</dd>
+      <dt>monitor.xlsx</dt><dd>Excel 工作簿，16 个工作表，带色阶。设置里“表格格式”选 CSV 时改为 6 个 CSV 文件。</dd>
+      <dt>离场猪.txt</dt><dd>已死亡、淘汰或转出的猪的耳标号，名单上的猪不再报警。见<a href="#removed">离场猪名单</a>。</dd>
+      <dt>tidypptsdm.log</dt><dd>每次运行的记录，出错时的详细信息也在这里。超过 1 MB 时改名为 tidypptsdm.log.1，重新开始写。</dd>
+    </dl>
+    <div class="note">整个日期文件夹可以拷贝或压缩后发给别人，离线也能打开报告。</div>
+  </div>
+  <pre>D:\测定站数据\一场\监控结果\
+├─ 2024-05-24\                 <span class="c">← 监控的最后一天</span>
+│  ├─ index.html              <span class="c">← 报告</span>
+│  ├─ img\
+│  │    station_101_trend.png  <span class="c">← 趋势</span>
+│  │    station_101_intake.png <span class="c">← 采食</span>
+│  │    station_101_weight.png <span class="c">← 体重</span>
+│  │    station_101_hours.png  <span class="c">← 每小时</span>
+│  │    station_102_…
+│  └─ monitor.xlsx            <span class="c">← 表格</span>
+├─ 2024-05-25\…
+├─ 离场猪.txt
+└─ tidypptsdm.log
+
+<span class="c">选 CSV 时，monitor.xlsx 换成：</span>
+monitor_alerts.csv    monitor_stations.csv
+monitor_houses.csv    monitor_pigs.csv
+monitor_pig_days.csv  monitor_hours.csv</pre>
+</div></section>
+
+<section id="daily" class="alt"><div class="wrap">
+  <h2>每天 3 步看结果</h2>
+  <p class="intro">大多数日子只需要看前两步。有警报时，第三步帮你判断原因。</p>
+  <ol class="steps">
+    <li><b>看运行信息的结论</b>数据监控页签下方“━━ 结论”之后几行：✓ 没有警报就可以结束；✗ 严重、⚠ 警告会列出测定站和猪。</li>
+    <li><b>看报告首页的“今日待办”</b>点“打开报告”。今日待办把要处理的事分成三组：需要检查的测定站、需要看的猪、长期未访问。</li>
+    <li><b>点进测定站页面看图</b>点表格里的测定站号或耳标号，跳到这台测定站的页面，用趋势图、采食图和分小时图判断是猪的问题还是设备的问题。</li>
+  </ol>
+</div></section>
+
+<section id="log"><div class="wrap">
+  <h2>运行信息怎么读</h2>
+  <p class="intro">每次运行写五个步骤（每步后面是用时），再写结论。下面是一次有警报的运行（示例数据）：</p>
+  <pre>━━ 2026-12-21 14:05 开始（tidypptsdm 1.1.5） ━━━━━━━
+① 读取数据：1 个文件，3.2 万条记录（NEDAP） · 不到 1 秒
+② 整理数据：30 头猪，2 台测定站，97 天；0.7% 的访问没读到耳标 · 不到 1 秒
+③ 计算监控：2024-05-18 至 2024-05-24，7 天（最后一天不完整，用前一天） · 不到 1 秒
+④ 作图：2 台测定站，每台 4 张图 · 2 秒
+⑤ 写出结果：报告和 Excel 工作簿已保存 · 不到 1 秒
+━━ 结论 ━━━━━━━━━━━━━━━━━━━━━━━━━━
+2024-05-24：2 台测定站，26 头猪来吃过料，244 次访问，采食 87.3 kg
+ℹ 数据的最后一天 2024-05-25 只到 20:51（导出时这一天还没结束），所以监控到前一天 2024-05-24
+✗ 严重 1 条（新 1 条）：
+   · 【新】猪 15497（测定站 101）：当天没有访问（最后体重 133.0 kg）
+⚠ 警告 3 条：未识别过多 1 台（102），低采食 1 头，采食骤降 1 头。明细见报告首页的“今日待办”
+ℹ 长期未访问 1 头（15073）：如果已离场，把耳标号写进结果文件夹里的“离场猪.txt”，就不再报警
+共用时 3 秒。报告：D:\测定站数据\一场\监控结果\2024-05-24\index.html</pre>
+  <div class="two" style="margin-top:24px">
+    <div>
+      <h3>五个步骤</h3>
+      <dl class="cols">
+        <dt>① 读取数据</dt><dd>读了几个导出文件、多少条记录，测定站类型（NEDAP 或 FIRE）。</dd>
+        <dt>② 整理数据</dt><dd>全部数据里有多少头猪、几台测定站、跨多少天，以及没读到耳标的访问占比。</dd>
+        <dt>③ 计算监控</dt><dd>监控窗口（从哪天到哪天）。括号里说明是否因为最后一天不完整而用了前一天，或是按截止日期回看。</dd>
+        <dt>④ 作图</dt><dd>每台测定站 4 张图。测定站多时会用多个核同时画。</dd>
+        <dt>⑤ 写出结果</dt><dd>报告和 Excel（或 CSV）已保存。</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>结论里的符号</h3>
+      <dl class="cols">
+        <dt>第一行</dt><dd>最后一天的测定站数、来吃过料的猪数、访问次数、总采食量。</dd>
+        <dt>✓</dt><dd>没有严重和警告级的警报。</dd>
+        <dt>✗ 严重</dt><dd>逐条列出（最多 10 条，其余见报告），“新 N 条”是今天才出现的。</dd>
+        <dt>⚠ 警告</dt><dd>按种类计数，明细在报告首页。</dd>
+        <dt>ℹ</dt><dd>提示：最后一天不完整、长期未访问的猪、离场名单、导出时间的时区换算、删除的重复记录等。</dd>
+        <dt>⚠ 最新数据是 N 天前</dt><dd>数据的最后一天离今天超过 1 天。每天监控时出现，说明测定站的导出文件没有更新。</dd>
+        <dt>✗ 没有完成</dt><dd>运行失败，下一行“怎么办”说明处理方法。</dd>
+      </dl>
+    </div>
+  </div>
+  <h3>监控的是哪一天</h3>
+  <ul>
+    <li><b>默认</b>：数据的最后一天。如果最后一天的记录在 22:00 前就结束了（导出时这一天还没过完），改为监控前一天，运行信息和报告顶部会说明。</li>
+    <li><b>截止日期</b>：在设置里填一个日期，就以那一天为最后一天回看历史，这时不提示“最新数据是 N 天前”。</li>
+    <li><b>监控天数</b>（默认 7）：窗口的长度。“前几天平均”都是指窗口内最后一天之前的日子。</li>
+  </ul>
+</div></section>
+
+<section id="overview" class="alt"><div class="wrap">
+  <h2>报告总览（第一页）</h2>
+  <p class="intro">左边是页面目录，测定站后面的数字是这台站的警报数。右上角可以输入耳标号查找，或用箭头翻页。</p>
+  <div class="two">
+    <div>
+      <h3>顶部提示条</h3>
+      <ul>
+        <li>蓝色：最后一天不完整，所以监控到前一天。</li>
+        <li>橙色：最新数据是 N 天前的，请检查导出文件是否更新。</li>
+        <li>离场名单上有几头猪、其中几头在本次数据中，已不报警。</li>
+      </ul>
+      <h3>今日待办</h3>
+      <p>没有需要处理的事项时只显示“✓ 今天没有需要处理的事项”。否则分三组，每组标题后是条数：</p>
+      <dl class="cols">
+        <dt>需要检查的测定站</dt><dd>测定站级的警报：停机、停止记录、长时间没有记录、未识别过多、头均采食下降。</dd>
+        <dt>需要看的猪</dt><dd>没有访问、低采食、采食骤降，标题后注明其中几头是新出现的。</dd>
+        <dt>长期未访问</dt><dd>超过 3 天没来的猪，级别为“待确认”：死亡、淘汰还是转出？确认后写进离场猪.txt。</dd>
+      </dl>
+      <p>每条警报前的标签：<span class="pill p-d">严重</span> <span class="pill p-w">警告</span> <span class="pill p-a">待确认</span>，再加 <span class="pill p-new">新</span>（今天第一次出现）或“持续 N 天”（连续 N 天都有这个警报）。</p>
+    </div>
+    <figure><img class="shot" src="img/report-cards.png" alt="总览的五张卡片和各测定站表格" loading="lazy" width="860" height="444"><figcaption>五张卡片和“各测定站”表格（示例数据）</figcaption></figure>
+  </div>
+
+  <h3>五张卡片</h3>
+  <table class="stack">
+    <thead><tr><th>卡片</th><th>大数字</th><th>下面的小字</th></tr></thead>
+    <tbody>
+      <tr><td>测定站</td><td>报告里的测定站台数</td><td>几台需要检查（有测定站级警报），或“都在正常记录”</td></tr>
+      <tr><td>猪</td><td>窗口内出现过的猪</td><td>最后一天来吃过料的头数</td></tr>
+      <tr><td>访问</td><td>最后一天的访问次数（含未识别）</td><td>其中没读到耳标的百分比</td></tr>
+      <tr><td>采食</td><td>最后一天全部测定站的采食量</td><td>头均采食：按各站猪数加权</td></tr>
+      <tr><td>警报</td><td>严重 + 警告的条数</td><td>严重、警告、待确认各几条</td></tr>
+    </tbody>
+  </table>
+
+  <h3>“各测定站”表格（最后一天）</h3>
+  <table class="stack">
+    <thead><tr><th>列</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td>测定站</td><td>测定站编号，点击跳到这台站的页面。全天没有访问的站整行标出。</td></tr>
+      <tr><td>猪数</td><td>当天有识别访问（读到耳标）的猪数</td></tr>
+      <tr><td>访问</td><td>全部访问次数，含未识别</td></tr>
+      <tr><td>未识别 %</td><td>没读到耳标的访问占全部访问的百分比</td></tr>
+      <tr><td>占用 小时</td><td>测定站被猪占用的总时间</td></tr>
+      <tr><td>采食 kg</td><td>全部访问的采食量</td></tr>
+      <tr><td>头均采食 kg</td><td>识别访问的采食量 ÷ 猪数</td></tr>
+      <tr><td>体重 kg</td><td>每头猪当天体重中位数（去掉异常值后）的平均</td></tr>
+      <tr><td>体重异常 %</td><td>体重记录里的异常值占比：同一头猪同一天的称重中，超出四分位数 ± 1.5 × 四分位距的记录（少于 4 次称重的猪不判异常）</td></tr>
+      <tr><td>警报</td><td>这台站的严重 + 警告条数</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:14px"><b>各栋</b>表格同样是最后一天，按测定站编号的前几位（“栋号位数”，默认 1 位）合成栋：测定站数、猪数、访问、采食、头均采食、体重。<b>设置</b>列出这次用的监控窗口和各项报警阈值，方便日后对照。</p>
+</div></section>
+
+<section id="alerts"><div class="wrap">
+  <h2>九种警报</h2>
+  <p class="intro">括号里是默认值，可以在数据监控页签的“设置”里改。表格按严重、警告、待确认排序。</p>
+  <table class="stack">
+    <thead><tr><th>情况</th><th>级别</th><th>什么时候出现</th><th>先查什么</th></tr></thead>
+    <tbody>
+      <tr><td>全天没有访问</td><td><span class="pill p-d">严重</span></td><td>测定站最后一天没有任何访问。说明里写站上有几头猪、已连续几天。</td><td>电源、网络、测定站控制器是否死机；导出是否漏了这台站。</td></tr>
+      <tr><td>中途停止记录</td><td><span class="pill p-d">严重</span></td><td>某个时刻起直到当天结束都没有记录：没有访问的时间至少 4 小时，且比这台站前几天最长的空档长 1.5 倍以上。站上的猪当天数据不完整，不再逐头报警。</td><td>同上；看分小时图从几点开始空白。</td></tr>
+      <tr><td>没有访问</td><td><span class="pill p-d">严重</span></td><td>窗口内出现过的猪最后一天一次都没来，且不超过 3 天。说明里写最后体重。</td><td>到栏里看猪：是否生病、跛行、被欺负；耳标是否掉了。</td></tr>
+      <tr><td>长时间没有记录</td><td><span class="pill p-w">警告</span></td><td>当天中间有一段没有访问（条件同“中途停止记录”），之后又恢复了。写明几点到几点、几小时、平时最长几小时。</td><td>那段时间是否停电、断料、有人在栏里操作。</td></tr>
+      <tr><td>未识别过多</td><td><span class="pill p-w">警告</span></td><td>没读到耳标的访问超过“未识别报警”（5%）。写明百分比、次数、已连续几天。</td><td>耳标是否脱落或损坏，天线是否松动。</td></tr>
+      <tr><td>头均采食下降</td><td><span class="pill p-w">警告</span></td><td>最后一天的头均采食比窗口内前几天的平均低“站采食下降报警”（30%）以上。用头均而不是总量，猪少了不会误报。</td><td>下料器是否堵塞、料槽是否有料、料是否变质。</td></tr>
+      <tr><td>低采食</td><td><span class="pill p-w">警告</span></td><td>猪来了，但当天采食量低于“低采食阈值”（0.5 kg/天）。写明已连续几天。</td><td>看猪的健康状况。</td></tr>
+      <tr><td>采食骤降</td><td><span class="pill p-w">警告</span></td><td>猪当天的采食量比它自己前 5 个有访问的日子的平均低“个体采食骤降”（50%）以上。前几天平均不到 1 kg 或少于 2 天的猪不检查；设为 0 则不检查。</td><td>往往比“低采食”更早发现生病的猪。</td></tr>
+      <tr><td>长期未访问</td><td><span class="pill p-a">待确认</span></td><td>猪已经超过 3 天没有访问。</td><td>确认是否已死亡、淘汰或转出；是的话写进<a href="#removed">离场猪.txt</a>。</td></tr>
+    </tbody>
+  </table>
+  <div class="note">一台站全天没有访问或中途停止记录时，站上的猪不会逐头报“没有访问”，只报一条测定站警报；猪表里这些猪的状态是“站停止记录”。离场名单上的猪不报警。</div>
+  <p>Excel 的 <code>Alerts</code> 工作表就是这张警报清单，列为：级别、新/持续、测定站、猪（测定站级警报为空）、情况、说明。</p>
+</div></section>
+
+<section id="station" class="alt"><div class="wrap">
+  <h2>测定站页面</h2>
+  <p class="intro">每台测定站一页，从上到下：最后一天的概况、这台站的警报、趋势图、采食图、猪表、体重图、分小时图。点任意一张图可以打开原图放大。</p>
+  <figure><img class="shot" src="img/report-station.png" alt="测定站页面顶部：概况和警报" loading="lazy" width="1100" height="520"><figcaption>测定站 101 页面顶部：最后一天 11 头猪、126 次访问、采食 32.1 kg，下面是 4 条警报（示例数据）</figcaption></figure>
+
+  <h3>猪表</h3>
+  <div class="two wide">
+    <div>
+      <p>窗口内归在这台站的每头猪一行（一头猪去过几台站时，归到窗口内访问最多的那台）。</p>
+      <dl class="cols">
+        <dt>猪</dt><dd>耳标号</dd>
+        <dt>状态</dt><dd>见下方标签</dd>
+        <dt>访问</dt><dd>最后一天的访问次数</dd>
+        <dt>采食 kg</dt><dd>最后一天的采食量</dd>
+        <dt>平均采食 kg/天</dt><dd>窗口内每天的平均，没来的日子按 0 计</dd>
+        <dt>低采食 天</dt><dd>窗口内低于阈值的天数，大于 0 时标橙</dd>
+        <dt>未访问 天</dt><dd>窗口内一次都没来的天数，大于 0 时标橙</dd>
+        <dt>距上次访问 天</dt><dd>0 = 最后一天来过</dd>
+        <dt>体重 kg</dt><dd>最后一次称到的体重（当天中位数）</dd>
+        <dt>说明</dt><dd>这头猪的警报内容</dd>
+      </dl>
+      <ul class="legendlist">
+        <li><span class="pill p-ok">正常</span> 没有问题</li>
+        <li><span class="pill p-d">未访问</span> 最后一天没来</li>
+        <li><span class="pill p-w">低采食</span> <span class="pill p-w">采食骤降</span> 来了但吃得少</li>
+        <li><span class="pill p-a">长期未访问</span> 超过 3 天没来</li>
+        <li><span class="pill p-a">已离场</span> 在离场名单上</li>
+        <li><span class="pill p-a">站停止记录</span> 站当天记录不完整，不单独判断</li>
+      </ul>
+    </div>
+    <figure><img class="shot" src="img/report-pigs.png" alt="猪表" loading="lazy" width="942" height="537"><figcaption>猪表：15497 当天没来，15983 低采食，15088 采食骤降，15073 已 5 天没来（示例数据）</figcaption></figure>
+  </div>
+  <h3>报告的操作</h3>
+  <ul>
+    <li>← → 方向键（或 Page Up / Page Down）翻页，Home 回到总览，End 到最后一台站。</li>
+    <li>按 <code>/</code> 或点右上角输入框，输入耳标号回车，跳到这头猪所在的测定站并高亮它那一行。</li>
+    <li>浏览器的打印（可另存为 PDF）会打印所有页。</li>
+  </ul>
+</div></section>
+
+<section id="plots"><div class="wrap">
+  <h2>四种图</h2>
+  <p class="intro">每台测定站 4 张图，也在 <code>img\</code> 文件夹里。下面都是测定站 101 的示例。</p>
+
+  <div class="two">
+    <div>
+      <h3>1. 趋势图：窗口内每天的变化</h3>
+      <p>从上到下 7 个小图，横轴是日期：</p>
+      <dl class="cols">
+        <dt>猪数</dt><dd>当天有识别访问的猪</dd>
+        <dt>访问次数</dt><dd>含未识别</dd>
+        <dt>未识别 %</dt><dd>没读到耳标的访问占比</dd>
+        <dt>占用（小时）</dt><dd>测定站被占用的总时间</dd>
+        <dt>采食（kg）</dt><dd>全站总采食</dd>
+        <dt>头均采食（kg）</dt><dd>识别访问的采食 ÷ 猪数</dd>
+        <dt>体重（kg）</dt><dd>黑线是各猪当天体重中位数的平均，灰色带是当天最轻到最重的猪</dd>
+      </dl>
+      <p><b>怎么看</b>：没有访问的日子标红。只有最后一天往下掉，先看是不是猪数变少了（像这张图：两头猪没来，访问和采食都下降，头均采食也降到 2.9 kg）。未识别 % 突然升高多半是耳标或天线问题。体重线应该平稳上升，灰色带突然变宽可能是称重有误。</p>
+    </div>
+    <figure class="plot"><img class="shot" src="img/plot-trend.png" alt="趋势图" loading="lazy" width="944" height="1500"></figure>
+  </div>
+
+  <div class="two" style="margin-top:44px">
+    <figure class="plot"><img class="shot" src="img/plot-intake.png" alt="采食图" loading="lazy" width="1254" height="1062"></figure>
+    <div>
+      <h3>2. 采食图：每头猪每天吃了多少</h3>
+      <p>每头猪一种颜色，颜色在每天的柱子里位置固定。</p>
+      <ul>
+        <li><b>上图</b>：每头猪占全站当天采食的百分比，每根柱子都是 100%。</li>
+        <li><b>下图</b>：每头猪的采食量（kg），柱顶的数字是当天全站总量。</li>
+        <li><b>图例</b>：最后一天没来的猪标 <code>[未访问]</code>，吃得少的标 <code>[低采食]</code>。</li>
+      </ul>
+      <p><b>怎么看</b>：某个颜色在最后一天的柱子里消失或明显变窄，就是那头猪出了问题。这张图里 15073 和 15497 最后一天没有出现，15983 的色块几乎看不见。</p>
+    </div>
+  </div>
+
+  <div class="two" style="margin-top:44px">
+    <div>
+      <h3>3. 体重图：每天称到的体重</h3>
+      <p>每天全部识别访问的体重画成箱线图：箱子是中间一半的记录，箱中横线是中位数，须线以外的记录画成红点。</p>
+      <p><b>怎么看</b>：箱子应该随日龄平稳上移。红点偏低很多可能是猪没完全站上秤、两头猪挤在一起或秤需要校准；如果某天红点突然变多，对照“各测定站”表里的体重异常 %。</p>
+    </div>
+    <figure class="plot"><img class="shot" src="img/plot-weight.png" alt="体重图" loading="lazy" width="944" height="590"></figure>
+  </div>
+
+  <div class="two" style="margin-top:44px">
+    <figure class="plot"><img class="shot" src="img/plot-hours.png" alt="分小时图" loading="lazy" width="1062" height="708"></figure>
+    <div>
+      <h3>4. 分小时图：最后一天每小时</h3>
+      <p>最后一天 0–23 时每小时的访问次数、占用时间（分钟）和采食量（kg），按进站时间计。</p>
+      <p><b>怎么看</b>：</p>
+      <ul>
+        <li>连续几个小时整段空白，说明这段时间测定站没有记录（停电、断网或设备故障），对应“长时间没有记录”或“中途停止记录”警报。</li>
+        <li>猪一般在凌晨吃得最少。如果采食最少的时段落在下午或傍晚，可能是导出时间的时区不对，请联系维护者。</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<section id="excel" class="alt"><div class="wrap">
+  <h2>Excel 工作簿 monitor.xlsx</h2>
+  <p class="intro">16 个工作表。<b>长表</b>每行一条记录，适合筛选和透视；<b>宽表</b>每行一台站、一栋或一头猪，每列一天（或一个小时），加了三色色阶：红色表示可能有问题，黄色居中，绿色正常。</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>工作表</th><th>类型</th><th>内容</th><th>色阶</th></tr></thead>
+    <tbody>
+      <tr><td>Alerts</td><td>长表</td><td>警报清单（中文列名：级别、新/持续、测定站、猪、情况、说明）</td><td></td></tr>
+      <tr><td>Stations</td><td>长表</td><td>每台测定站每天一行，列见<a href="#columns">下文</a></td><td></td></tr>
+      <tr><td>Visits</td><td>宽表</td><td>每站每天访问次数，末列 total 合计</td><td>低为红</td></tr>
+      <tr><td>Unidentified pct</td><td>宽表</td><td>每站每天未识别 %，末列 mean 平均</td><td>高为红</td></tr>
+      <tr><td>Feed kg</td><td>宽表</td><td>每站每天采食量，total 合计</td><td>低为红</td></tr>
+      <tr><td>Feed per pig kg</td><td>宽表</td><td>每站每天头均采食，mean 平均</td><td>低为红</td></tr>
+      <tr><td>Occupation h</td><td>宽表</td><td>每站每天占用小时，total 合计</td><td>低为红</td></tr>
+      <tr><td>Weight outliers pct</td><td>宽表</td><td>每站每天体重异常 %，mean 平均</td><td>高为红</td></tr>
+      <tr><td>Houses</td><td>长表</td><td>每栋每天一行</td><td></td></tr>
+      <tr><td>House feed per pig kg</td><td>宽表</td><td>每栋每天头均采食</td><td>低为红</td></tr>
+      <tr><td>House weight kg</td><td>宽表</td><td>每栋每天平均体重</td><td>蓝色深浅</td></tr>
+      <tr><td>Pigs</td><td>长表</td><td>每头猪一行的汇总</td><td></td></tr>
+      <tr><td>Pig feed kg</td><td>宽表</td><td>每头猪每天采食量，total 合计</td><td>低为红</td></tr>
+      <tr><td>Pig days</td><td>长表</td><td>每头猪每天一行</td><td></td></tr>
+      <tr><td>Hours visits</td><td>宽表</td><td>最后一天每站每小时访问次数（列 00–23）</td><td>蓝色深浅</td></tr>
+      <tr><td>Hours feed kg</td><td>宽表</td><td>最后一天每站每小时采食量</td><td>蓝色深浅</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul style="margin-top:16px">
+    <li>宽表的日期列写成 <code>05-18</code> 这样（月-日）；计数、kg 和时间的末列是 <code>total</code>，百分比和平均值的末列是 <code>mean</code>。</li>
+    <li>色阶是在<b>整张表</b>里比较：最红的格子是这张表里最低（或最高）的值，不一定就是异常，要结合警报看。</li>
+    <li>没有访问的日子也有一行：计数为 0，其他列为空。停机的站、不来的猪不会从表里“消失”。</li>
+    <li>首行和编号列已冻结，滚动时始终可见。</li>
+  </ul>
+</div></section>
+
+<section id="columns"><div class="wrap">
+  <h2>长表每一列的含义</h2>
+  <p class="intro">列名的后缀就是单位：<code>_kg</code> 千克、<code>_h</code> 小时、<code>_min</code> 分钟、<code>pct_</code> 百分比、<code>n_</code> 计数。CSV 文件的列与这里相同。</p>
+
+  <h3>Stations（monitor_stations.csv）：每台测定站每天一行</h3>
+  <table class="stack">
+    <thead><tr><th>列</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td>location</td><td>测定站编号</td></tr>
+      <tr><td>date</td><td>日期</td></tr>
+      <tr><td>n_pigs</td><td>当天有识别访问的猪数</td></tr>
+      <tr><td>n_visits</td><td>全部访问次数（含未识别）</td></tr>
+      <tr><td>n_unidentified</td><td>没读到耳标的访问次数（耳标号为空或 0）</td></tr>
+      <tr><td>pct_unidentified</td><td>未识别访问的百分比</td></tr>
+      <tr><td>occupation_h</td><td>占用时间，小时</td></tr>
+      <tr><td>feed_kg</td><td>全部访问的采食量，kg</td></tr>
+      <tr><td>feed_per_pig_kg</td><td>识别访问的采食量 ÷ n_pigs</td></tr>
+      <tr><td>weight_kg</td><td>每头猪当天体重中位数（去掉异常值）的平均</td></tr>
+      <tr><td>pct_weight_outlier</td><td>体重异常值的百分比</td></tr>
+    </tbody>
+  </table>
+  <p>列出的测定站是窗口内或窗口前 14 天内有访问的站：刚停止记录的站会继续显示两周（并报警），早已撤走的不再列出。</p>
+
+  <h3>Houses（monitor_houses.csv）：每栋每天一行</h3>
+  <p><code>house</code>（测定站编号的前“栋号位数”位）、<code>date</code>、<code>n_stations</code>（栋里的测定站数）、<code>n_pigs</code>、<code>n_visits</code>、<code>feed_kg</code>、<code>feed_per_pig_kg</code>、<code>weight_kg</code>，含义同上。</p>
+
+  <h3>Pigs（monitor_pigs.csv）：每头猪一行</h3>
+  <table class="stack">
+    <thead><tr><th>列</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td>location</td><td>窗口内这头猪访问最多的测定站</td></tr>
+      <tr><td>responder</td><td>耳标号（按文本保存，开头的 0 不会丢）</td></tr>
+      <tr><td>days</td><td>窗口内的天数（从这头猪第一次出现或窗口开始算起）</td></tr>
+      <tr><td>no_visit_days</td><td>一次都没来的天数</td></tr>
+      <tr><td>low_feed_days</td><td>采食低于阈值的天数</td></tr>
+      <tr><td>mean_feed_kg</td><td>平均每天采食，没来的日子按 0 计</td></tr>
+      <tr><td>last_feed_kg</td><td>最后一天采食</td></tr>
+      <tr><td>last_visits</td><td>最后一天访问次数</td></tr>
+      <tr><td>last_weight_kg</td><td>最后一次称到的体重</td></tr>
+      <tr><td>days_since_visit</td><td>距上次访问的天数，0 = 最后一天来过</td></tr>
+      <tr><td>status</td><td>最后一天的状态：<code>ok</code> 正常、<code>low_feed</code> 低采食、<code>no_visit</code> 没来</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Pig days（monitor_pig_days.csv）：每头猪每天一行</h3>
+  <p><code>location</code>、<code>responder</code>、<code>date</code>、<code>n_visits</code>、<code>feed_kg</code>、<code>occupation_min</code>（占用分钟）、<code>weight_kg</code>（当天体重中位数）、<code>status</code>（当天：<code>ok</code>、<code>low_feed</code> 或 <code>no_visit</code>）。</p>
+
+  <h3>monitor_hours.csv：最后一天每站每小时一行</h3>
+  <p><code>location</code>、<code>hour</code>（0–23，按进站时间）、<code>n_pigs</code>、<code>n_visits</code>、<code>occupation_min</code>、<code>feed_kg</code>。Excel 里这张表只以宽表 Hours visits、Hours feed kg 出现。</p>
+
+  <div class="note">Excel 的 <code>Pigs</code>、<code>Pig days</code> 里的 <code>status</code> 只分 ok / low_feed / no_visit 三种；采食骤降、长期未访问、已离场是报告和 Alerts 表另外判断的。</div>
+</div></section>
+
+<section id="removed" class="alt"><div class="wrap two wide">
+  <div>
+    <h2>离场猪名单</h2>
+    <p>死亡、淘汰或转出的猪会一直报“没有访问”或“长期未访问”。把它们的耳标号写进名单，下次监控就不再报警，报告的猪表里状态显示“已离场”。</p>
+    <ol>
+      <li>在数据监控页签点“离场猪名单…”，打开这个场的 <code>监控结果\离场猪.txt</code>（第一次会自动建好并带说明）。</li>
+      <li>每行写一个耳标号，后面可以写日期和原因。</li>
+      <li>保存，再点“运行监控”。</li>
+    </ol>
+    <p>每行只读第一个词（空格、逗号、分号或制表符分隔），<code>#</code> 后面的内容不读。名单对这个场的所有日期都有效。</p>
+  </div>
+  <pre><span class="c"># 离场猪名单：已经死亡、淘汰或转出测定栏的猪
+# 每行一个耳标号，后面可以写日期和原因，例如：
+# 414707  2025-11-20 淘汰
+# 名单上的猪不再报警。以 # 开头的行不读取。</span>
+15073  2024-05-20 淘汰
+15102  2024-05-22 死亡</pre>
+</div></section>
+
+<section id="patterns"><div class="wrap">
+  <h2>常见异常怎么判断</h2>
+  <p class="intro">同样是“采食少了”，原因可能在猪、在料、在设备。把几种结果放在一起看：</p>
+  <table class="stack">
+    <thead><tr><th>看到的现象</th><th>多半是</th><th>怎么确认</th></tr></thead>
+    <tbody>
+      <tr><td>一台站全天没有访问，或分小时图从某点起全空</td><td>测定站停电、死机或断网</td><td>到现场看测定站；看同一栋其它站是否正常。</td></tr>
+      <tr><td>未识别 % 升高，猪数下降，但访问次数没怎么变</td><td>耳标脱落或天线问题</td><td>看哪几头猪“没有访问”，检查它们的耳标。</td></tr>
+      <tr><td>整站头均采食下降，猪数正常</td><td>下料或料槽问题</td><td>检查下料器、料槽和饲料；采食图里所有猪同时变少。</td></tr>
+      <tr><td>只有一两头猪采食骤降或低采食</td><td>猪自身的问题</td><td>到栏里看这头猪；看采食图它的色块从哪天开始变窄。</td></tr>
+      <tr><td>一头猪连续几天没来</td><td>死亡、淘汰、转出，或耳标掉了</td><td>确认后写进离场猪名单，或重新打耳标。</td></tr>
+      <tr><td>体重异常 % 偏高，体重图红点多</td><td>称重不准</td><td>检查秤是否需要校准、秤台是否有异物。</td></tr>
+      <tr><td>运行信息说“最新数据是 N 天前”</td><td>导出文件没有更新</td><td>看数据下载页签的运行信息和定时任务的上次结果。</td></tr>
+      <tr><td>同一个场的站点有相同栋号，监控提示没有放进这些栋号</td><td>两个站点网站的栋号重复</td><td>见<a href="index.html#folders">使用说明·文件夹</a>。</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<footer><div class="wrap">
+  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.1.5</span>
+  <span><a href="index.html">使用说明</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
+</div></footer>
+</body>
+</html>

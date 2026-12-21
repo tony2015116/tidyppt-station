@@ -42,3 +42,9 @@ packages = ["src/tidyppt_station"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Capture output at the Python level, not by swapping the file descriptors. On Windows the
+# window of the first window test keeps its Tcl interpreter, whose stdout channel holds the
+# handle of pytest's temporary capture file. pytest closes that file, Windows hands the same
+# handle number to a later file, and Tcl, finding a channel with that handle, refuses to open
+# init.tcl or tk.tcl for the next window ("Can't find a usable init.tcl ... No error").
+addopts = "--capture=sys"
