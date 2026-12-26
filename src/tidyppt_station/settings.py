@@ -15,7 +15,7 @@ monitor settings of tidypptsdm are copied over, so nothing has to be typed again
 Folders. One data folder (数据下载's 数据文件夹), one subfolder per farm (所属场 of a
 site; by default the site's own name):
 
-    <数据文件夹>/<场>/原始数据/NonEmptyCSVs|EmptyCSVs/<栋号>/...   a site named like its farm
+    <数据文件夹>/<场>/原始数据/NonEmptyCSVs|EmptyCSVs/<测定站>/...   a site named like its farm
     <数据文件夹>/<场>/原始数据/<站点>/NonEmptyCSVs|EmptyCSVs/...    other sites of the farm
     <数据文件夹>/<场>/监控结果/<日期>/index.html                    the farm's monitor
 
@@ -157,7 +157,7 @@ def results_folder(root, farm: str) -> Path:
 
 def farm_files(root, farm: str, sites: list[str], s: dict) -> tuple[list[Path], dict[str, list[str]]]:
     """The files with data of all sites of a farm, and the stations found at more than
-    one site ({栋号: [站点, ...]}); those are left out, so they are not taken as one."""
+    one site ({测定站: [站点, ...]}); those are left out, so they are not taken as one."""
     by_station: dict[str, dict[str, list[Path]]] = {}
     for site in sites_of(farm, sites, s) or [farm]:
         data = raw_folder(root, site, s) / "NonEmptyCSVs"
@@ -174,7 +174,7 @@ def farm_files(root, farm: str, sites: list[str], s: dict) -> tuple[list[Path], 
 
 
 def clash_text(clashes: dict[str, list[str]]) -> str:
-    return "；".join(f"栋号 {st} 在 {'、'.join(at)}" for st, at in sorted(clashes.items()))
+    return "；".join(f"测定站 {st} 在 {'、'.join(at)}" for st, at in sorted(clashes.items()))
 
 
 # ---------------------------------------------------------------- whole farm downloaded today?
@@ -267,7 +267,7 @@ def monitor_farm(root, farm: str, sites: list[str], s: dict, log) -> dict | None
 
     files, clashes = farm_files(root, farm, sites, s)
     if clashes:
-        log(f"⚠ 这些栋号在同一个场的多个站点都有数据，没有放进监控：{clash_text(clashes)}")
+        log(f"⚠ 这些测定站在同一个场的多个站点都有数据，没有放进监控：{clash_text(clashes)}")
     if not files:
         log(f"数据监控：场“{farm}”的原始数据里还没有数据文件，不运行监控。")
         return None

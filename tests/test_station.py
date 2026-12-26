@@ -83,7 +83,7 @@ def test_farm_files_all_sites_and_clashes(tmp_path):
     files, clashes = settings.farm_files(tmp_path, "一场", ["一场", "西区", "二场"], s)
     assert sorted(f.parent.name for f in files) == ["101", "301"]
     assert clashes == {"102": ["一场", "西区"]}
-    assert "栋号 102 在 一场、西区" in settings.clash_text(clashes)
+    assert "测定站 102 在 一场、西区" in settings.clash_text(clashes)
 
 
 def test_monitor_farm_reads_every_site(appdata):
@@ -272,8 +272,8 @@ def test_farm_task_downloads_each_site_then_monitors(appdata, monkeypatch):
 
     def fake_download(job, log, stop=None):
         calls.append((job.locations, job.download_path, job.date_start, job.catch_up, job.again))
-        log("✓ 栋号 1：有数据")
-        return 1, 0, ([] if len(calls) == 1 else ["✗ 栋号 102 失败"])
+        log("✓ 测定站 1：有数据")
+        return 1, 0, ([] if len(calls) == 1 else ["✗ 测定站 102 失败"])
 
     monkeypatch.setattr(downloader, "run_download", fake_download)
     monkeypatch.setattr(settings, "monitor_farm",

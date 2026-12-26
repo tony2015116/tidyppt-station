@@ -129,7 +129,7 @@ class MonitorPanel(sdm_gui.App):
         st = self.station
         files, clashes = settings.farm_files(st.data_root(), self.farm.get(), st.profile_names(), st.station)
         if clashes:
-            self.q.put(("line", "⚠ 这些栋号在同一个场的多个站点都有数据，没有放进监控："
+            self.q.put(("line", "⚠ 这些测定站在同一个场的多个站点都有数据，没有放进监控："
                         + settings.clash_text(clashes), "warn"))
         if not files:
             self.q.put(("line", f"场“{self.farm.get()}”的原始数据里还没有数据文件（NonEmptyCSVs）。", "bad"))

@@ -28,9 +28,9 @@ def ready(app):
     if mode == "alerts":
         r.after(1500, lambda: (shot(r, "alerts.png"), r.destroy()))
         return
-    lines = [f"保存到 {app.site_folder('一场')}", "共 6 个栋号 × 1 天 = 6 个文件。", "正在用 Edge 登录 http://192.168.1.10/login/LoginPage.web ...", "登录成功。",
-             "✓ 栋号 101，2024-05-25：有数据 → NonEmptyCSVs\\101\\location101_2024-05-25data_2024-05-26download.csv",
-             "○ 栋号 103，2024-05-25：无数据 → EmptyCSVs\\103\\location103_2024-05-25data_2024-05-26download.csv",
+    lines = [f"保存到 {app.site_folder('一场')}", "共 6 台测定站 × 1 天 = 6 个文件。", "正在用 Edge 登录 http://192.168.1.10/login/LoginPage.web ...", "登录成功。",
+             "✓ 测定站 101，2024-05-25：有数据 → NonEmptyCSVs\\101\\location101_2024-05-25data_2024-05-26download.csv",
+             "○ 测定站 103，2024-05-25：无数据 → EmptyCSVs\\103\\location103_2024-05-25data_2024-05-26download.csv",
              "完成。有数据 5 个，无数据 1 个，失败 0 个。"]
     app.tabs.select(gui.DOWNLOAD)
     app.total = 6; app.progress.configure(maximum=6)

@@ -48,7 +48,7 @@ def check_entry(entry: dict, config) -> None:
         if profile is None:
             raise ValueError(f"没有站点“{site['profile']}”。")
         if not site["locations"]:
-            raise ValueError(f"请填写站点“{site['profile']}”的栋号或分组。")
+            raise ValueError(f"请填写站点“{site['profile']}”的测定站或分组。")
         try:
             parse_locations(site["locations"], config.groups)
         except ValueError as error:
@@ -166,7 +166,7 @@ def run(argv: list[str]) -> int:
 # ---------------------------------------------------------------------- window
 
 class SiteRows:
-    """站点 | 栋号或分组 | ↑ ↓, one row per site of the farm (the order of the download)."""
+    """站点 | 测定站或分组 | ↑ ↓, one row per site of the farm (the order of the download)."""
 
     def __init__(self, app, parent):
         self.app, self.parent = app, parent
@@ -196,7 +196,7 @@ class SiteRows:
         for child in f.winfo_children():
             child.destroy()
         ttk.Label(f, text="站点", style="Section.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(f, text="栋号或分组", style="Section.TLabel").grid(row=0, column=1, sticky="w", padx=(8, 0))
+        ttk.Label(f, text="测定站或分组", style="Section.TLabel").grid(row=0, column=1, sticky="w", padx=(8, 0))
         ttk.Label(f, text="顺序", style="Section.TLabel").grid(row=0, column=2, sticky="w", padx=(8, 0))
         groups = self.app.config.groups
         for i, row in enumerate(self.rows):
@@ -209,7 +209,7 @@ class SiteRows:
             def update(*_, var=row["var"], hint=hint):
                 text = var.get().strip()
                 try:
-                    hint.set(station_summary(parse_locations(text, groups)) if text else "请填写栋号或分组")
+                    hint.set(station_summary(parse_locations(text, groups)) if text else "请填写测定站编号或分组")
                 except ValueError as error:
                     hint.set(f"⚠ {error}")
 
@@ -226,7 +226,7 @@ class SiteRows:
 
 def farm_sites(app, farm: str, entry: dict | None = None) -> list[dict]:
     """The rows of a farm task: its saved sites first (in order), then the farm's other
-    sites; the site on 数据下载 gets the 栋号 typed there."""
+    sites; the site on 数据下载 gets the 测定站 typed there."""
     current, typed = app.v["profile"].get().strip(), app.v["locations"].get().strip()
     known = {s["profile"]: s["locations"] for s in (entry or {}).get("sites", [])}
     names = [s["profile"] for s in (entry or {}).get("sites", [])]
@@ -235,7 +235,7 @@ def farm_sites(app, farm: str, entry: dict | None = None) -> list[dict]:
 
 
 class AddFarmTask:
-    """添加按场定时: name, time and the 栋号 of each site of the farm."""
+    """添加按场定时: name, time and the 测定站 of each site of the farm."""
 
     def __init__(self, app, farm: str, name: str, time: str):
         tk, ttk = app.tk, app.ttk
