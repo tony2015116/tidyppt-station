@@ -337,3 +337,20 @@ def test_window_farm_task(appdata, monkeypatch):
     assert out["column"] == "全场：一场"
     assert out["shown"] == out["entry"]["sites"]
     assert farmtask.is_farm_task(Config.load().schedule("一场全场"))
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_nothing_covers_anything_on_the_download_page(appdata):
+    """Rows of tidypptsdd's form are moved here: no two widgets may share a cell."""
+    from tidyppt_station import gui
+
+    cells = []
+
+    def look(app):
+        form = app.profile_box.master.master
+        for widget in form.grid_slaves():
+            at = widget.grid_info()
+            cells.extend((at["row"], at["column"] + n) for n in range(at["columnspan"]))
+
+    gui.run_gui(autoclose_ms=200, on_ready=look)
+    assert cells and len(cells) == len(set(cells)), sorted(cells)

@@ -99,10 +99,10 @@ def monitor_only(argv: list[str]) -> int:
 
 
 def selftest(out: str) -> int:
-    """The window opens, Playwright's driver is there, and the monitor writes a report."""
+    """The window opens, Chrome or Edge is found, and the monitor writes a report."""
     from tidypptsdd import cli as sdd_cli
 
-    code = sdd_cli.selftest(out)            # Tk and Playwright; also opens our window (see main)
+    code = sdd_cli.selftest(out)            # Tk and the browsers; also opens our window (see main)
     lines = [f"tidyppt-station {__version__}", f"tidypptsdd selftest: {'ok' if code == 0 else 'FAILED'}"]
     try:
         lines += Path(out, "tidypptsdd-selftest.txt").read_text(encoding="utf-8").splitlines()
