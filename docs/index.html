@@ -4,29 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tidyppt-station 使用说明</title>
-<meta name="claude:search" content="tidyppt-station 测定站一站式软件的中文使用说明网站。介绍系统关注、数据下载、数据监控三个页签，文件夹结构，全场下载完自动监控，按场定时和命令行。页面配有软件界面截图，像一份产品说明书或用户手册。">
+<meta name="claude:search" content="tidyppt-station 测定站一站式软件的中文使用说明网站。介绍安装和更新，系统关注、数据下载、数据监控三个页签，文件夹结构，全场下载完自动监控，按场定时、暂停定时任务和命令行。页面配有软件界面截图，像一份产品说明书或用户手册。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
 
 <nav class="top"><div class="wrap">
-  <b>tidyppt-station</b>
+  <b class="brand"><img src="img/icon.svg" alt="" width="28" height="28">tidyppt-station</b>
   <div class="scroll">
-    <a href="#start">快速开始</a><a href="#tabs">三个页签</a><a href="#folders">文件夹</a><a href="#auto-monitor">自动监控</a><a href="#schedule">定时任务</a><a href="#cli">命令行</a><a href="#settings">设置</a><a href="results.html">结果解读</a><a href="#faq">常见问题</a>
+    <a href="#start">快速开始</a><a href="#install">安装与更新</a><a href="#tabs">三个页签</a><a href="#folders">文件夹</a><a href="#auto-monitor">自动监控</a><a href="#schedule">定时任务</a><a href="#cli">命令行</a><a href="#settings">设置</a><a href="results.html">结果解读</a><a href="#faq">常见问题</a>
   </div>
 </div></nav>
 
 <header class="hero"><div class="wrap">
   <div>
-    <span class="tag">测定站一站式软件 · Windows</span>
+    <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
+    <span class="tag">测定站一站式软件 · Windows · 0.3.1</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
-    <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。双击就能用，不需要安装 R 或 Python。</p>
+    <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
-      <a class="btn main" href="https://github.com/tony2015116/tidyppt-station/releases">下载 Windows 版</a>
+      <a class="btn main" href="https://github.com/tony2015116/tidyppt-station/releases/latest">下载安装程序</a>
       <a class="btn" href="#start">5 分钟上手</a>
     </div>
     <div class="facts"><span>系统关注</span><span>数据下载</span><span>数据监控</span><span>每天定时</span></div>
@@ -38,16 +40,40 @@
   <h2>快速开始</h2>
   <p class="intro">第一次使用，按这四步走一遍，就能拿到第一份监控报告。</p>
   <ol class="steps">
-    <li><b>安装</b>在 <a href="https://github.com/tony2015116/tidyppt-station/releases">Releases</a> 下载 <code>tidyppt-station-setup.exe</code>，双击安装，不需要管理员权限。也可以下载 <code>tidyppt-station-windows.zip</code>，解压到固定的文件夹（如 <code>D:\tidyppt-station</code>）。</li>
+    <li><b>安装</b>在 <a href="https://github.com/tony2015116/tidyppt-station/releases/latest">发布页</a> 下载 <code>tidyppt-station-setup.exe</code>，双击安装，不需要管理员权限。详见<a href="#install">安装与更新</a>。</li>
     <li><b>保存站点</b>在“数据下载”页签填网址、用户名、密码和所属场，勾选“记住密码”，点“保存站点”。</li>
     <li><b>下载数据</b>填测定站编号或分组、日期，选一个数据文件夹，点“开始下载”。</li>
     <li><b>看报告</b>下载完自动打开“数据监控”页签并运行监控，点“打开报告”在浏览器里看结果。</li>
   </ol>
   <div class="note">已经在用 tidypptsdd 或 tidypptsdm？第一次打开时，程序会把它们保存的站点、密码、分组、系统关注历史和监控设置复制过来，不用重新填。原来的定时任务不会复制，仍由原来的程序运行。</div>
-  <div class="note">更新：点窗口右上角的“检查更新”，一般只需下载约 1 MB。新版本会先试着启动一次，成功后才换上；电脑连不上 GitHub 时，可以把 <code>tidyppt-station-update.zip</code> 拷过来，点“从文件更新”。运行环境有变化的版本需要重新下载安装程序，安装时选原来的文件夹，站点、定时任务和数据都会保留。</div>
 </div></section>
 
-<section id="tabs" class="alt"><div class="wrap">
+<section id="install" class="alt"><div class="wrap">
+  <h2>安装与更新</h2>
+  <div class="two wide">
+    <div>
+      <h3>第一次安装</h3>
+      <ol>
+        <li>在<a href="https://github.com/tony2015116/tidyppt-station/releases/latest">发布页</a>下载 <code>tidyppt-station-setup.exe</code>，双击运行。安装给当前用户，不需要管理员权限。</li>
+        <li>程序没有数字签名，Windows 可能提示“Windows 已保护你的电脑”：点“更多信息”，再点“仍要运行”。</li>
+        <li>默认装到 <code>%LOCALAPPDATA%\Programs\tidyppt-station</code>。以前解压过 zip 版的，安装时选原来的文件夹，已有的定时任务照常运行。</li>
+        <li>装好后从开始菜单的“测定站一站式软件”打开（安装时可以勾选“在桌面创建快捷方式”）。程序的图标是绿底白猪和一条曲线。</li>
+      </ol>
+      <p>不想安装也可以下载 <code>tidyppt-station-windows.zip</code>，解压到固定的文件夹（如 <code>D:\tidyppt-station</code>），双击 <code>tidyppt-station.exe</code>。解压后不要再移动文件夹，否则定时任务会找不到程序。</p>
+      <h3>检查更新</h3>
+      <ul>
+        <li>点窗口右上角的“检查更新”。有新版本时点“更新”，一般只需下载约 1 MB 的小更新包。</li>
+        <li>新版本会先在后台试着启动一次，成功才换上；没能启动就继续用旧版本。关闭程序再打开就用新版本，定时任务下次运行时也会自动用新版本。</li>
+        <li>电脑连不上 GitHub 时，在别的电脑上从发布页下载 <code>tidyppt-station-update.zip</code>，拷过来点“从文件更新…”。</li>
+        <li>少数版本换了运行环境，小更新包不能用，窗口会提示：这时下载安装程序，安装到原来的文件夹。</li>
+      </ul>
+      <div class="note">更新和重新安装都不会改动站点、密码、分组、定时任务和已下载的数据：这些都在 <code>%APPDATA%\tidyppt-station\</code> 和你选的数据文件夹里，不在程序文件夹里。</div>
+    </div>
+    <figure><img class="shot" style="max-width:488px" src="img/update.png" alt="更新程序窗口：有新版本 0.3.2，需要下载 1.0 MB" loading="lazy" width="488" height="133"><figcaption>“检查更新”窗口（示意：假设发布了 0.3.2）</figcaption></figure>
+  </div>
+</div></section>
+
+<section id="tabs"><div class="wrap">
   <h2>三个页签</h2>
   <div class="tabs">
     <a href="#tab-alerts"><b>1. 系统关注</b><span>立即或每 N 分钟删除警报，统计历史</span></a>
@@ -60,29 +86,31 @@
       <h3>1. 系统关注</h3>
       <p>打开程序时显示的第一页。它使用“数据下载”页签当前选中的站点，删除测定站网站“维护 &gt; 系统关注”里的警报。</p>
       <ul>
-        <li><b>立即检查并删除</b>：马上删一次；<b>只检查不删除</b>：只看有哪些警报。</li>
+        <li><b>立即检查并删除</b>：马上删一次；<b>只检查不删除</b>：只看有哪些警报。第一次用时建议先点“只检查不删除”，核对条数和网站上一致再删除。</li>
         <li><b>页面网址</b>可以不填，默认打开 <code>网址/system/AlarmPage.web</code>，打不开再从“维护”菜单进入。</li>
         <li><b>定时删除</b>：填“每 N 分钟”，点“开启定时”，由 Windows 计划任务在后台运行。“查看日志”看每次的结果。</li>
-        <li><b>历史统计</b>：按警报类型、按测定站、全部记录三种方式查看，“打开历史文件”得到 CSV。</li>
+        <li><b>所有定时任务…</b>：每个站点的定时删除任务和它们的运行记录（检查几次、删了几条、有没有出错），可以暂停、恢复、立即运行。</li>
+        <li><b>历史统计</b>：每日汇总、按警报类型、按测定站、全部记录四种方式查看，“打开历史文件”得到 CSV。同一台测定站 1 小时内报警 3 次以上，页面上会提示“反复报警”。</li>
       </ul>
     </div>
     <figure><img class="shot" src="img/alerts.png" alt="系统关注页签" loading="lazy" width="880" height="930"><figcaption>系统关注页签</figcaption></figure>
   </div>
 
   <div class="two" id="tab-download" style="margin-top:48px">
-    <figure><img class="shot" src="img/farm-wait.png" alt="数据下载页签：下载一区后等待全场" loading="lazy" width="880" height="930"><figcaption>数据下载：一区下完，还差“一场-西区”，所以先不监控</figcaption></figure>
+    <figure><img class="shot" src="img/download.png" alt="数据下载页签：正在下载，运行信息里补下了 2 个缺少的文件" loading="lazy" width="880" height="930"><figcaption>数据下载：每台测定站每天一行，绿色 ✓ 有数据，橙色 ○ 无数据（示意）</figcaption></figure>
     <div>
       <h3>2. 数据下载</h3>
       <ul>
         <li><b>站点</b>：一个测定站网站（网址 + 账号）。“保存站点”“新建”“删除”管理多个站点。</li>
         <li><b>所属场</b>：几个站点填同一个场名，它们的数据就放在同一个场里，并一起监控。不填时默认就是站点名。</li>
-        <li><b>测定站</b>：写 <code>606, 607</code>、<code>601-610</code> 或分组名。下方的按钮可一键填入分组，“管理分组…”编辑分组；输入框下会显示一共多少台测定站。</li>
+        <li><b>测定站</b>：写测定站编号，如 <code>606, 607</code>、<code>601-610</code>，或分组名。下方的按钮可一键填入分组，“管理分组…”编辑分组；输入框下会显示一共多少台测定站。</li>
         <li><b>日期</b>：从……至……，逐天下载；“昨天”“前天”“近7天”快捷填写，格式 <code>YYYY-MM-DD</code>。</li>
         <li><b>数据文件夹</b>：只要选这一个，程序按场自动分文件夹，下方会提示数据和报告分别在哪里。</li>
-        <li><b>浏览器</b>：Edge 或 Chrome；勾选“后台运行”就不显示浏览器窗口。</li>
+        <li><b>浏览器</b>：Edge 或 Chrome，用电脑上已经装好的，不用另外下载；勾选“后台运行”就不显示浏览器窗口。</li>
+        <li><b>已下载完整的也重新下载</b>：不勾选时，文件夹里已经完整的文件自动跳过，只下缺少的和不完整的；勾选后全部重新下载。</li>
         <li><b>全场下载完自动监控</b>：勾选后，一个场当天全部下完才监控一次，详见<a href="#auto-monitor">自动监控</a>。</li>
       </ul>
-      <p>运行信息里每个文件一行：绿色 ✓ 有数据，橙色 ○ 无数据，失败的会写明原因。</p>
+      <p>运行信息里先写跳过几个、补下几个、本次下载几个文件，再每个文件一行：绿色 ✓ 有数据，橙色 ○ 无数据，失败的会写明原因。点“查看日志”打开窗口下载的完整日志（<code>logs\窗口下载.log</code>），定时任务的日志在“所有定时任务…”里看。</p>
     </div>
   </div>
 
@@ -91,26 +119,28 @@
       <h3>3. 数据监控</h3>
       <p>选一个场，点“▶ 运行监控”。原始数据和监控结果两个文件夹跟随数据下载页签的数据文件夹，不用另选。</p>
       <ul>
-        <li>顶部显示这个场的每个站点今天是否已下载（✓ 已下载 / ○ 还没下载）。</li>
+        <li>顶部显示这个场的每个站点今天是否已下载（✓ 已下载 / ○ 还没下载 / ○ 定时已暂停）。</li>
         <li><b>设置</b>：监控天数、低采食阈值、站采食下降报警、个体采食骤降、未识别报警、站号位数、测定站类型、截止日期，表格格式选 Excel 或 CSV。</li>
+        <li><b>站号位数</b>（默认 2）：测定站编号末尾几位是栏里的站号，前面是栋号。<code>201</code> 是 2 栋 1 号，<code>1201</code> 是 12 栋 1 号；编号规则不同时在这里改。</li>
         <li><b>离场猪名单…</b>：死亡、淘汰或转出的猪写进名单后不再报警。</li>
         <li>完成后“打开报告”看 <code>index.html</code>，“打开结果文件夹”找 <code>monitor.xlsx</code>。</li>
         <li><b>截止日期</b>留空 = 数据的最后一天；回看历史时填一个日期，如 <code>2025-01-10</code>。</li>
       </ul>
       <p>报告、Excel 表格、每种警报和每张图怎么看，见<a href="results.html"><b>监控结果解读</b></a>。</p>
     </div>
-    <figure><img class="shot" src="img/monitor-farm.png" alt="数据监控页签" loading="lazy" width="880" height="930"><figcaption>数据监控：全场两个站点都已下载，监控完成</figcaption></figure>
+    <figure><img class="shot" src="img/monitor.png" alt="数据监控页签" loading="lazy" width="880" height="930"><figcaption>数据监控：一场的两个站点今天都已下载，监控完成（示例数据）</figcaption></figure>
   </div>
 </div></section>
 
-<section id="folders"><div class="wrap two wide">
+<section id="folders" class="alt"><div class="wrap two wide">
   <div>
     <h2>文件夹</h2>
     <p>你只需要选一个<b>数据文件夹</b>。程序按“所属场”分开存放，每个场下面有<b>原始数据</b>（下载的 CSV）和<b>监控结果</b>（报告）。</p>
     <ul>
       <li>有数据的文件放在 <code>NonEmptyCSVs</code>，空文件放在 <code>EmptyCSVs</code>，再按测定站分子文件夹。每台测定站每天一个文件；再次下载时跳过完整的，要重下请勾选“已下载完整的也重新下载”。</li>
       <li>同一个场的第二个站点，数据放在 <code>原始数据\站点名\</code> 下面，互不覆盖。</li>
-      <li>监控结果按日期一个文件夹，里面是报告和 Excel 表格。</li>
+      <li>监控结果按日期一个文件夹，里面是报告和 Excel 表格。报告的图就在 <code>index.html</code> 里，没有单独的图片文件。</li>
+      <li>同一天的数据下载了两次，重复的记录只算一次。</li>
     </ul>
     <div class="note">同一个场的几个站点如果有相同的测定站编号，监控会提醒并先不放进这些测定站，免得把两台不同的测定站当成一台。</div>
   </div>
@@ -125,10 +155,11 @@
       ├─ 2026-12-16\
       │    index.html                <span class="c">← 报告</span>
       │    monitor.xlsx              <span class="c">← 表格</span>
-      └─ 离场猪名单</pre>
+      ├─ 离场猪.txt
+      └─ .cache\                    <span class="c">← 读过的数据，可随时删除</span></pre>
 </div></section>
 
-<section id="auto-monitor" class="alt"><div class="wrap">
+<section id="auto-monitor"><div class="wrap">
   <h2>全场下载完自动监控</h2>
   <p class="intro">在数据下载页签勾选“全场下载完自动监控”后，一个场当天全部下载完，才监控一次，报告写进这个场的“监控结果”文件夹。</p>
   <div class="flow">
@@ -147,7 +178,7 @@
   <p style="margin-top:16px">还差哪个，运行信息和日志里会写明。数据监控页签显示每个站点今天是否已下载，也可以随时点“运行监控”，不必等。</p>
 </div></section>
 
-<section id="schedule"><div class="wrap">
+<section id="schedule" class="alt"><div class="wrap">
   <h2>定时任务</h2>
   <p class="intro">定时任务放在 Windows 任务计划程序的 <code>tidyppt-station</code> 文件夹里。到点时电脑需要开机并已登录。</p>
 
@@ -157,7 +188,7 @@
       <ol>
         <li>在数据下载页签选好站点和测定站，确认站点勾选了“记住密码”。</li>
         <li>“范围”选<b>当前站点</b>，填名称和时间（如 <code>07:30</code>）。</li>
-        <li>点“添加定时”。每天到点下载<b>昨天</b>的数据，并补上最近 7 天里缺少或不完整的；已下载完整的跳过。</li>
+        <li>点“添加定时”。每天到点下载<b>昨天</b>的数据，并补上最近 7 天里缺少或不完整的；已下载完整的跳过。电脑关机错过了几天，下次运行时会自动补上。</li>
       </ol>
       <p>勾选了“全场下载完自动监控”时，这个场的最后一个定时下载完成后接着监控。</p>
 
@@ -186,11 +217,11 @@
       <h3>定时删除系统关注</h3>
       <p>在系统关注页签填“每 N 分钟”，点“开启定时”；“关闭定时”停止。</p>
     </div>
-    <figure><img class="shot" src="img/farm-task-list.png" alt="所有定时任务列表" loading="lazy" width="900" height="580"><figcaption>所有定时任务：选中“一场全场”，按站点修改</figcaption></figure>
+    <figure><img class="shot" src="img/farm-task-list.png" alt="所有定时任务列表" loading="lazy" width="860" height="490"><figcaption>所有定时任务：“二场”已暂停，选中后按钮变成“恢复”</figcaption></figure>
   </div>
 </div></section>
 
-<section id="cli" class="alt"><div class="wrap">
+<section id="cli"><div class="wrap">
   <h2>命令行</h2>
   <p class="intro">定时任务调用的就是这些命令，也可以自己在命令提示符里运行，或写进其它脚本。</p>
   <div class="codebox">
@@ -203,7 +234,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
   </div>
 </div></section>
 
-<section id="settings"><div class="wrap">
+<section id="settings" class="alt"><div class="wrap">
   <h2>设置保存在哪里</h2>
   <p class="intro">全部在 <code>%APPDATA%\tidyppt-station\</code>，与 tidypptsdd.exe、tidypptsdm.exe 互不影响。</p>
   <table class="stack">
@@ -219,12 +250,18 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
   </table>
 </div></section>
 
-<section id="faq" class="alt"><div class="wrap">
+<section id="faq"><div class="wrap">
   <h2>常见问题</h2>
   <details><summary>定时任务到点没有运行？</summary>
     <p>任务由 Windows 任务计划程序运行，电脑需要开机并已登录。打开“所有定时任务…”看“上次运行”和“上次结果”，点“查看日志”看原因；也可以点“立即运行”试一次。“下次运行”显示“已暂停”时，点“恢复”。</p></details>
   <details><summary>定时下载时登录失败？</summary>
     <p>定时任务需要保存的密码。请在站点上勾选“记住密码”并点“保存站点”。按场定时要求场里每个站点都勾选。</p></details>
+  <details><summary>“检查更新”失败？</summary>
+    <p>窗口会写明原因（连不上 GitHub，或 GitHub 暂时没有回答）。稍后再试；或点“打开发布页”，用浏览器下载 <code>tidyppt-station-update.zip</code>，再点“从文件更新…”。</p></details>
+  <details><summary>想把已经下载过的日子重新下载一遍？</summary>
+    <p>选好日期，勾选“已下载完整的也重新下载”，再点“开始下载”。不勾选时完整的文件会跳过。</p></details>
+  <details><summary>Windows 提示“Windows 已保护你的电脑”？</summary>
+    <p>程序没有数字签名，第一次运行安装程序时会这样提示。点“更多信息”，再点“仍要运行”。</p></details>
   <details><summary>下载完了为什么没有自动监控？</summary>
     <p>勾选“全场下载完自动监控”后，要等这个场的所有站点（或所有定时任务）今天都下完才监控。运行信息会写“今天还差站点……”。不想等可以在数据监控页签直接点“运行监控”。</p></details>
   <details><summary>监控提示有测定站没有放进监控？</summary>
@@ -236,7 +273,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.1.8 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.1 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 

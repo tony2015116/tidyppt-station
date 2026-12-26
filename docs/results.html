@@ -8,13 +8,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
 
 <nav class="top"><div class="wrap">
-  <b><a href="index.html" style="color:inherit;text-decoration:none">tidyppt-station</a></b>
+  <b class="brand"><img src="img/icon.svg" alt="" width="28" height="28"><a href="index.html" style="color:inherit;text-decoration:none">tidyppt-station</a></b>
   <div class="scroll">
     <a href="index.html">← 使用说明</a><a href="#files">文件</a><a href="#daily">每天怎么看</a><a href="#log">运行信息</a><a href="#overview">报告总览</a><a href="#alerts">警报</a><a href="#station">测定站页</a><a href="#plots">四种图</a><a href="#excel">Excel</a><a href="#columns">列的含义</a><a href="#removed">离场猪</a><a href="#patterns">异常判断</a>
   </div>
@@ -42,9 +43,10 @@
       <dt>index.html</dt><dd>报告。双击用浏览器打开，第一页是总览，后面每台测定站一页。图也在这个文件里，可以单独发给别人。</dd>
       <dt>monitor.xlsx</dt><dd>Excel 工作簿，16 个工作表，带色阶。设置里“表格格式”选 CSV 时改为 6 个 CSV 文件。</dd>
       <dt>离场猪.txt</dt><dd>已死亡、淘汰或转出的猪的耳标号，名单上的猪不再报警。见<a href="#removed">离场猪名单</a>。</dd>
+      <dt>.cache\</dt><dd>已经读过的导出文件，下次只读新的文件，监控更快。可以随时删除，下次运行会重新建。</dd>
       <dt>tidypptsdm.log</dt><dd>每次运行的记录，出错时的详细信息也在这里。超过 1 MB 时改名为 tidypptsdm.log.1，重新开始写。</dd>
     </dl>
-    <div class="note">只发 <code>index.html</code> 就能看完整的报告，离线也能打开。</div>
+    <div class="note">只发 <code>index.html</code> 就能看完整的报告，离线也能打开。同一天的数据下载了两次（例如手动下过、定时又下了一次），重复的访问记录只算一次，不会让采食量翻倍。</div>
   </div>
   <pre>D:\测定站数据\一场\监控结果\
 ├─ 2024-05-24\                 <span class="c">← 监控的最后一天</span>
@@ -52,6 +54,7 @@
 │  └─ monitor.xlsx            <span class="c">← 表格</span>
 ├─ 2024-05-25\…
 ├─ 离场猪.txt
+├─ .cache\                    <span class="c">← 读过的数据，可删除</span>
 └─ tidypptsdm.log
 
 <span class="c">选 CSV 时，monitor.xlsx 换成：</span>
@@ -72,8 +75,8 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 
 <section id="log"><div class="wrap">
   <h2>运行信息怎么读</h2>
-  <p class="intro">每次运行写五个步骤（每步后面是用时），再写结论。下面是一次有警报的运行（示例数据）：</p>
-  <pre>━━ 2026-12-21 14:05 开始（tidypptsdm 1.2.0） ━━━━━━━
+  <p class="intro">每次运行写五个步骤（每步后面是用时），再写结论。下面是一次有警报的运行（示例数据。示例数据是 2024 年的，所以最后有一行“最新数据是 N 天前”的提示）：</p>
+  <pre>━━ 2026-12-26 08:33 开始（tidypptsdm 1.2.0） ━━━━━━━
 ① 读取数据：1 个文件，3.2 万条记录（NEDAP） · 不到 1 秒
 ② 整理数据：30 头猪，2 台测定站，97 天；0.7% 的访问没读到耳标 · 不到 1 秒
 ③ 计算监控：2024-05-18 至 2024-05-24，7 天（最后一天不完整，用前一天） · 不到 1 秒
@@ -86,7 +89,8 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
    · 【新】猪 15497（测定站 101）：当天没有访问（最后体重 133.0 kg）
 ⚠ 警告 3 条：未识别过多 1 台（102），低采食 1 头，采食骤降 1 头。明细见报告首页的“今日待办”
 ℹ 长期未访问 1 头（15073）：如果已离场，把耳标号写进结果文件夹里的“离场猪.txt”，就不再报警
-共用时 1 秒。报告：D:\测定站数据\一场\监控结果\2024-05-24\index.html</pre>
+⚠ 最新数据是 945 天前（2024-05-25）的。如果是每天的监控，请检查测定站的导出文件是否更新。
+共用时 不到 1 秒。报告：D:\测定站数据\一场\监控结果\2024-05-24\index.html</pre>
   <div class="two" style="margin-top:24px">
     <div>
       <h3>五个步骤</h3>
@@ -224,7 +228,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
         <li><span class="pill p-a">站停止记录</span> 站当天记录不完整，不单独判断</li>
       </ul>
     </div>
-    <figure><img class="shot" src="img/report-pigs.png" alt="猪表" loading="lazy" width="942" height="537"><figcaption>猪表：15497 当天没来，15983 低采食，15088 采食骤降，15073 已 5 天没来（示例数据）</figcaption></figure>
+    <figure><img class="shot" src="img/report-pigs.png" alt="猪表" loading="lazy" width="842" height="559"><figcaption>猪表：15497 当天没来，15983 低采食，15088 采食骤降，15073 已 5 天没来（示例数据）</figcaption></figure>
   </div>
   <h3>报告的操作</h3>
   <ul>
@@ -236,7 +240,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 
 <section id="plots"><div class="wrap">
   <h2>四种图</h2>
-  <p class="intro">每台测定站 4 张图，打开报告时由浏览器画出。下面都是测定站 101 的示例。</p>
+  <p class="intro">每台测定站 4 张图，打开报告时由浏览器画出。鼠标停在点、柱子或箱子上会显示日期和数值；鼠标移到图上时，右上角出现“另存为图片”，可以保存成 PNG 发给别人。下面都是测定站 101 的示例。</p>
 
   <div class="two">
     <div>
@@ -253,11 +257,11 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
       </dl>
       <p><b>怎么看</b>：没有访问的日子标红。只有最后一天往下掉，先看是不是猪数变少了（像这张图：两头猪没来，访问和采食都下降，头均采食也降到 2.9 kg）。未识别 % 突然升高多半是耳标或天线问题。体重线应该平稳上升，灰色带突然变宽可能是称重有误。</p>
     </div>
-    <figure class="plot"><img class="shot" src="img/plot-trend.png" alt="趋势图" loading="lazy" width="944" height="1500"></figure>
+    <figure class="plot"><img class="shot" src="img/plot-trend.png" alt="趋势图" loading="lazy" width="844" height="1071"></figure>
   </div>
 
   <div class="two" style="margin-top:44px">
-    <figure class="plot"><img class="shot" src="img/plot-intake.png" alt="采食图" loading="lazy" width="1254" height="1062"></figure>
+    <figure class="plot"><img class="shot" src="img/plot-intake.png" alt="采食图" loading="lazy" width="844" height="727"></figure>
     <div>
       <h3>2. 采食图：每头猪每天吃了多少</h3>
       <p>每头猪一种颜色，颜色在每天的柱子里位置固定。</p>
@@ -276,11 +280,11 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
       <p>每天全部识别访问的体重画成箱线图：箱子是中间一半的记录，箱中横线是中位数，须线以外的记录画成红点。</p>
       <p><b>怎么看</b>：箱子应该随日龄平稳上移。红点偏低很多可能是猪没完全站上秤、两头猪挤在一起或秤需要校准；如果某天红点突然变多，对照“各测定站”表里的体重异常 %。</p>
     </div>
-    <figure class="plot"><img class="shot" src="img/plot-weight.png" alt="体重图" loading="lazy" width="944" height="590"></figure>
+    <figure class="plot"><img class="shot" src="img/plot-weight.png" alt="体重图" loading="lazy" width="844" height="564"></figure>
   </div>
 
   <div class="two" style="margin-top:44px">
-    <figure class="plot"><img class="shot" src="img/plot-hours.png" alt="分小时图" loading="lazy" width="1062" height="708"></figure>
+    <figure class="plot"><img class="shot" src="img/plot-hours.png" alt="分小时图" loading="lazy" width="844" height="546"></figure>
     <div>
       <h3>4. 分小时图：最后一天每小时</h3>
       <p>最后一天 0–23 时每小时的访问次数、占用时间（分钟）和采食量（kg），按进站时间计。</p>
@@ -418,7 +422,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.1.5</span>
+  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.2.0 · tidyppt-station 0.3.1</span>
   <span><a href="index.html">使用说明</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 </body>

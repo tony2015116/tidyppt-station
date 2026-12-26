@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;
---sea:light-dark(#bfe3ee,#123341);--land:light-dark(#fbfbf2,#0d1c24);--paper:light-dark(#ffffff,#132a35);
+--sea:light-dark(#d5eee3,#123a2e);--land:light-dark(#fbfbf2,#0d1c24);--paper:light-dark(#ffffff,#132a35);
 --ink:light-dark(#13242e,#e6f0ec);--muted:light-dark(#4b5d66,#a9bcc2);--line:light-dark(#d9dccb,#24404c);
---brown:light-dark(#a8551b,#e09a62);--mag:light-dark(#d6127e,#ff5bb0);--code:light-dark(#13242e,#08141a)}
+--brown:light-dark(#b8461a,#f39a6f);--mag:light-dark(#0f7b5a,#4fc79c);--code:light-dark(#13242e,#08141a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--land);color:var(--ink);font:16.5px/1.7 Overpass,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
@@ -103,3 +103,9 @@ dl.cols dt{font-weight:700}dl.cols dd{margin:0;color:var(--ink)}
 .p-d{background:#fde2e2;color:#a21313}.p-w{background:#fdeccc;color:#8a5200}.p-a{background:#e2e6ea;color:#3b4650}.p-ok{background:#dcf3e3;color:#17673a}.p-new{background:#dbeafe;color:#1e4f9a}
 figure.plot img.shot{background:#fff}
 .legendlist{list-style:none;padding:0}.legendlist li{margin:6px 0}
+
+/* program icon */
+nav.top b.brand{display:flex;align-items:center;gap:10px}
+nav.top b.brand img{border-radius:7px}
+.hero img.logo{display:block;width:72px;height:72px;margin-bottom:14px;border-radius:16px;box-shadow:0 8px 20px -10px #0f7b5a99}
+.btn.main{color:light-dark(#fff,#062018)}
