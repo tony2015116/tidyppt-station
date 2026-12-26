@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -44,7 +45,9 @@ def main(program: Path, package: Path) -> None:
 
     try:
         broken = variant(package, "98.0.0", {"tidyppt_station/gui.py": b"import nothing_like_this\n"})
+        begin = time.monotonic()
         assert run("update", broken) == 1, "a broken version was installed"
+        assert time.monotonic() - begin < 90, "a broken version waited for somebody to close its error box"
         assert current.read_text(encoding="utf-8") == first
         assert run("update", variant(package, "99.0.0", {})) == 0, "the update was not installed"
         assert current.read_text(encoding="utf-8") == "99.0.0"

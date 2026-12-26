@@ -69,5 +69,17 @@ def load_main():
     raise SystemExit(f"app 文件夹里没有能用的版本，请重新下载完整的程序。{error or ''}")
 
 
+def start() -> int:
+    if not os.environ.get("TIDYPPT_STATION_APP"):
+        return load_main()()
+    # An update tries a new version. A program without a console shows an error in a box and
+    # waits for a click: here nobody may see it, so the error goes to the log.
+    try:
+        return load_main()()
+    except BaseException:  # noqa: BLE001 - SystemExit too
+        note(f"新版本没能启动：\n{traceback.format_exc()}")
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(load_main()())
+    sys.exit(start())
