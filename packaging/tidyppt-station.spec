@@ -1,8 +1,7 @@
 # PyInstaller spec: build with `pyinstaller packaging/tidyppt-station.spec`
 # (from the repository root, with the package installed: pip install -c packaging/versions.txt .[exe]),
 # then run `python packaging/make_app.py`, which adds the program itself (see there).
-# Playwright's driver is bundled by the PyInstaller hook; no browser is bundled:
-# the exe drives the Chrome or Edge installed on the computer.
+# No browser and no driver is bundled: the exe drives the Chrome or Edge installed on the computer.
 import hashlib
 import platform
 import sys
@@ -22,7 +21,7 @@ a = Analysis(
     hiddenimports=["tidyppt_station.gui", "tidyppt_station.update", "tidypptsdd.gui", "tidypptsdd.schedule",
                    "tidypptsdd.config", "tidypptsdd.alerts", "tidypptsdm.gui", "openpyxl.cell._writer", *standard],
     excludes=["IPython", "jupyter", "notebook", "pytest", "scipy", "PyQt5", "PyQt6", "PySide2",
-              "PySide6", "matplotlib", "PIL", *UNUSED],  # the browser draws the report's charts
+              "PySide6", "matplotlib", "PIL", "playwright", *UNUSED],  # the browser draws the report's charts
     noarchive=True,         # single files: the setup program compresses them better than PyInstaller does
 )
 for toc in (a.pure, a.datas):
@@ -30,7 +29,7 @@ for toc in (a.pure, a.datas):
 
 # What the runtime consists of. A small update only fits a program with the same runtime.
 parts = sorted(entry[0].replace("\\", "/") for toc in (a.pure, a.datas, a.binaries) for entry in toc)
-parts += [f"{name} {version(name)}" for name in ("numpy", "pandas", "openpyxl", "playwright", "pyinstaller")]
+parts += [f"{name} {version(name)}" for name in ("numpy", "pandas", "openpyxl", "pyinstaller")]
 parts += [platform.python_version(), (here / "tidyppt_station_app.py").read_text(encoding="utf-8")]
 runtime = Path(workpath) / "runtime.txt"
 runtime.write_text(hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16], encoding="utf-8")

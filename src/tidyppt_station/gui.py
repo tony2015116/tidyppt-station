@@ -169,8 +169,9 @@ class StationApp(sdd_gui.App):
         # 保存到 -> 数据文件夹, with where the chosen site's files go
         for label in form.grid_slaves(row=8, column=0):
             label.configure(text="数据文件夹")
-        for widget in form.grid_slaves(row=9):
-            widget.grid(row=10)
+        for row in range(form.grid_size()[1] - 1, 8, -1):   # one row further down, the last one first
+            for widget in form.grid_slaves(row=row):
+                widget.grid(row=row + 1)
         self.layout_text = tk.StringVar()
         ttk.Label(form, textvariable=self.layout_text, style="Hint.TLabel").grid(
             row=9, column=1, columnspan=2, sticky="w", pady=(0, 3))
