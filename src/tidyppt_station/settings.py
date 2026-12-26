@@ -184,6 +184,7 @@ def clash_text(clashes: dict[str, list[str]]) -> str:
 #   sites has finished today (two tasks of one site count as two);
 # - after a download in the window: when every site of the farm has been downloaded
 #   today (in the window or by a task).
+# Paused tasks are not waited for, nor sites whose tasks are all paused.
 # Each finished download leaves a small file with the date in 下载记录\, one per task
 # and one per site: tasks running at the same time never overwrite each other's record.
 
@@ -220,7 +221,18 @@ def downloaded_today(kind: str, name: str, day=None) -> bool:
 
 
 def farm_tasks(farm: str, schedules: list[dict], s: dict) -> list[str]:
-    return [t["name"] for t in schedules if t.get("name") and farm_of(t.get("profile", ""), s) == farm]
+    """The tasks of a farm that run each day (paused ones do not)."""
+    return [t["name"] for t in schedules
+            if t.get("name") and not t.get("paused") and farm_of(t.get("profile", ""), s) == farm]
+
+
+def paused_sites(schedules: list[dict]) -> set[str]:
+    """The sites that have daily tasks, all of them paused."""
+    paused, running = set(), set()
+    for t in schedules:
+        sites = [site["profile"] for site in t.get("sites") or []] or [t.get("profile", "")]
+        (paused if t.get("paused") else running).update(sites)
+    return paused - running
 
 
 def still_waiting(farm: str, sites: list[str], schedules: list[dict], s: dict,
@@ -231,7 +243,10 @@ def still_waiting(farm: str, sites: list[str], schedules: list[dict], s: dict,
     if task:
         return [f"定时任务“{t}”" for t in farm_tasks(farm, schedules, s)
                 if not downloaded_today("task", t, day)]
-    return [f"站点“{site}”" for site in sites_of(farm, sites, s) if not downloaded_today("site", site, day)]
+    here, paused = sites_of(farm, sites, s), paused_sites(schedules)
+    if not paused.issuperset(here):   # a farm that is paused as a whole is downloaded by hand: wait for all of it
+        here = [site for site in here if site not in paused]
+    return [f"站点“{site}”" for site in here if not downloaded_today("site", site, day)]
 
 
 def waiting_text(farm: str, waiting: list[str]) -> str:

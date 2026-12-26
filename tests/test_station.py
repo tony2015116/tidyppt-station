@@ -220,6 +220,67 @@ def test_farm_waits_for_all_its_tasks(appdata):
     assert "还差 站点“二场”" in settings.waiting_text("二场", ["站点“二场”"])
 
 
+def test_farm_does_not_wait_for_paused_tasks(appdata):
+    from tidyppt_station import settings
+
+    settings.use_own_folder()
+    s = {"farms": {"二区": "一场", "三区": "一场"}}
+    sites = ["一场", "二区", "三区"]
+    schedules = [{"name": "一区", "profile": "一场"}, {"name": "二区", "profile": "二区", "paused": "2026-12-24"},
+                 {"name": "两个区", "profile": "二区", "paused": "2026-12-24",
+                  "sites": [{"profile": "二区", "locations": "1"}, {"profile": "三区", "locations": "2"}]}]
+    assert settings.paused_sites(schedules) == {"二区", "三区"}
+    settings.mark_downloaded("一场", "一区")
+    assert settings.still_waiting("一场", sites, schedules, s, task="一区") == []
+    assert settings.still_waiting("一场", sites, schedules, s) == []
+    # one task of the site still runs: the site is waited for
+    schedules.append({"name": "三区", "profile": "三区"})
+    assert settings.still_waiting("一场", sites, schedules, s) == ["站点“三区”"]
+    # everything paused, downloaded by hand: all of the farm, as without tasks
+    schedules = [{"name": n, "profile": n, "paused": "2026-12-24"} for n in sites]
+    assert settings.still_waiting("一场", sites, schedules, s) == ["站点“二区”", "站点“三区”"]
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_window_pause_farm_task(appdata, monkeypatch):
+    from tidypptsdd import schedule
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import farmtask, gui, settings
+
+    settings.use_own_folder()
+    calls, out = [], {}
+    monkeypatch.setattr(schedule, "set_enabled", lambda name, enabled: calls.append((name, enabled)))
+    monkeypatch.setattr(schedule, "schedule_daily", lambda name, *a, enabled: calls.append(("save", enabled)))
+    monkeypatch.setattr(schedule, "task_status", lambda: {})
+    monkeypatch.setattr(Profile, "remembers_password", property(lambda self: True))
+    Config(profiles=[Profile(name="一场", url="http://a", username="a", password_blob="x")], active_profile="一场",
+           download_path=str(appdata / "data"),
+           schedules=[farmtask.make_entry("全场", "07:30", "一场", [{"profile": "一场", "locations": "101"}],
+                                          "edge")]).save()
+
+    def ready(app):
+        d = app.manage_schedules()
+        d.show()
+        d.pause()
+        d.show()
+        out["shown"] = (d.tree.set("全场", "next"), d.pause_button.cget("text"), str(d.run_button.cget("state")))
+        out["text"] = d.paused.get()
+        app.monitor.show_farm("一场")
+        out["sites"] = app.monitor.sites_text.get()
+        d.save()
+        out["saved"] = Config.load().schedule("全场")
+        d.show()
+        d.pause()
+
+    gui.run_gui(autoclose_ms=300, on_ready=ready)
+    assert out["shown"] == ("已暂停", "恢复", "disabled")
+    assert "不等暂停的任务" in out["text"] and "定时已暂停" in out["sites"]
+    assert out["saved"]["paused"] and farmtask.is_farm_task(out["saved"])
+    assert calls == [("全场", False), ("save", False), ("全场", True)]
+    assert "paused" not in Config.load().schedule("全场")
+
+
 def test_scheduled_run_monitors_after_the_last_task_of_the_farm(appdata, monkeypatch):
     from tidypptsdd import cli as sdd_cli
     from tidypptsdd.config import Config, Profile
@@ -263,9 +324,11 @@ def test_farm_task_downloads_each_site_then_monitors(appdata, monkeypatch):
     with pytest.raises(ValueError, match="记住密码"):
         farmtask.check_entry(bad, config)
     registered = {}
-    monkeypatch.setattr(schedule, "schedule_daily", lambda name, time, args: registered.update(name=name, args=args))
+    monkeypatch.setattr(schedule, "schedule_daily", lambda name, time, args, enabled: registered.update(name=name, args=args, enabled=enabled))
     farmtask.register(entry)
-    assert registered == {"name": "全场", "args": ["--farm-task", "全场"]}
+    assert registered == {"name": "全场", "args": ["--farm-task", "全场"], "enabled": True}
+    farmtask.register({**entry, "paused": "2026-12-26"})
+    assert registered["enabled"] is False
 
     settings.save({**settings.load(), "farms": {"西区": "一场"}})
     calls, monitored = [], []

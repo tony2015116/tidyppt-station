@@ -11,9 +11,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Meng Guo", email = "tony2015116@163.com" }]
 requires-python = ">=3.10"
 dependencies = [
-  # 系统关注 and 数据下载: tidypptsdd 0.4.0 (drives Chrome or Edge by itself, no Playwright).
-  # Move to @v0.4.0 once that release is tagged.
-  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@ba5065facfbb33b7bbe4394dc567618c2d47c9f6",
+  # 系统关注 and 数据下载: tidypptsdd 0.4.1 (drives Chrome or Edge by itself, no Playwright).
+  # Move to @v0.4.1 once that release is tagged.
+  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@a92a88593a59c7107cdbcc563f94ace1651460ec",
   # 数据监控: tidypptsdm 1.2.0 (the browser draws the report's charts, no matplotlib).
   # Move to "tidypptsdm>=1.2.0" once that release is on PyPI.
   "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@f24daf6a0c7646a8108f73ef9db63992c9db5e01",

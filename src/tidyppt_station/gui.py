@@ -108,8 +108,10 @@ class MonitorPanel(sdm_gui.App):
         self.v_out.set(str(settings.results_folder(root, farm)))
         self.auto_text.set("全场下载完自动监控：" + ("已开启" if st.auto_monitor.get() else "未开启")
                            + "（在“数据下载”页签设置）")
+        paused = settings.paused_sites(st.config.schedules)
         self.sites_text.set("同一个场的站点一起监控，今天的下载：" + "　".join(
-            f"{site} {'✓ 已下载' if settings.downloaded_today('site', site) else '○ 还没下载'}" for site in sites))
+            f"{site} " + ("✓ 已下载" if settings.downloaded_today("site", site) else
+                          "○ 定时已暂停" if site in paused else "○ 还没下载") for site in sites))
 
     @staticmethod
     def open_dir(path: str):
@@ -370,7 +372,7 @@ class StationApp(sdd_gui.App):
             self.monitor.show_farm(farm)
         if not self.auto_monitor.get():
             return None
-        waiting = settings.still_waiting(farm, self.profile_names(), [], self.station)
+        waiting = settings.still_waiting(farm, self.profile_names(), self.config.schedules, self.station)
         if waiting:
             self.append(settings.waiting_text(farm, waiting))
             return None
