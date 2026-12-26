@@ -19,6 +19,7 @@ DirExistsWarning=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=src\tidyppt_station\icon.ico
 UninstallDisplayIcon={app}\tidyppt-station.exe
 CloseApplications=yes
 Compression=lzma2/ultra64

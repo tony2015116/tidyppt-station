@@ -417,3 +417,12 @@ def test_nothing_covers_anything_on_the_download_page(appdata):
 
     gui.run_gui(autoclose_ms=200, on_ready=look)
     assert cells and len(cells) == len(set(cells)), sorted(cells)
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_window_icon(appdata):
+    from tidyppt_station import gui
+
+    out = {}
+    gui.run_gui(autoclose_ms=100, on_ready=lambda app: out.update(icon=gui.set_icon(app.root)))
+    assert out["icon"]
