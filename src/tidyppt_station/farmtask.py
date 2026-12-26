@@ -61,7 +61,7 @@ def check_entry(entry: dict, config) -> None:
 def register(entry: dict) -> None:
     from tidypptsdd import schedule
 
-    schedule.schedule_daily(entry["name"], entry["time"], [FARM_ARG, entry["name"]])
+    schedule.schedule_daily(entry["name"], entry["time"], [FARM_ARG, entry["name"]], enabled=not entry.get("paused"))
 
 
 # ---------------------------------------------------------------------- the run
@@ -334,6 +334,9 @@ def schedule_dialog_class():
                 self.edit.configure(text="选中的定时任务")
                 self.site_rows.frame.grid_remove()
 
+        def paused_text(self, entry):
+            return super().paused_text(entry) + "“全场下载完自动监控”不等暂停的任务。"
+
         def save(self):
             from tkinter import messagebox
 
@@ -347,6 +350,8 @@ def schedule_dialog_class():
                 name = schedule.check_schedule_name(self.v["name"].get())
                 new = make_entry(name, self.v["time"].get().strip(), entry.get("farm", ""),
                                  self.site_rows.get(), entry.get("browser", "edge"))
+                if entry.get("paused"):  # stays paused
+                    new["paused"] = entry["paused"]
                 check_entry(new, self.config)
                 register(new)
                 if name != old:

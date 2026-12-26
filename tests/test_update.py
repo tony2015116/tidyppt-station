@@ -1,7 +1,9 @@
 """Small updates: what is installed, what is refused, and that the version in use stays."""
 
 import hashlib
+import http.server
 import json
+import threading
 import zipfile
 
 import pytest
@@ -73,21 +75,70 @@ def test_a_version_that_does_not_start_is_not_used(root, tmp_path):
     assert names(root) == before and update.current_version(root) == __version__
 
 
-def test_latest_and_download(tmp_path, monkeypatch):
+@pytest.fixture
+def github(monkeypatch):
+    """Answers like github.com: releases/latest leads to the page of the newest release."""
+    answers = {}            # path -> (code, headers, body)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            code, headers, body = answers.get(self.path, (404, {}, b""))
+            self.send_response(code)
+            for name, value in {"Content-Length": len(body), **headers}.items():
+                self.send_header(name, str(value))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}/releases"
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setattr(update, "LATEST", base + "/latest")
+    monkeypatch.setattr(update, "DOWNLOAD", base + "/download/v{version}/" + update.ASSET)
+
+    def release(version, data=None):
+        answers["/releases/latest"] = (302, {"Location": f"{base}/tag/v{version}"}, b"")
+        answers[f"/releases/tag/v{version}"] = (200, {}, b"<html>")
+        if data is not None:
+            answers[f"/releases/download/v{version}/{update.ASSET}"] = (200, {}, data)
+
+    yield answers, release
+    server.shutdown()
+    server.server_close()
+
+
+def test_latest_and_download(tmp_path, github):
+    answers, publish = github
     data = package(tmp_path / "u.zip").read_bytes()
-    (tmp_path / "answer.json").write_text(json.dumps({"tag_name": "v99.1.0", "assets": [{
-        "name": update.ASSET, "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
-        "browser_download_url": (tmp_path / "u.zip").as_uri()}]}), encoding="utf-8")
-    monkeypatch.setattr(update, "LATEST", (tmp_path / "answer.json").as_uri())
+    publish("99.1.0", data)
     release = update.latest()
-    assert release.version == "99.1.0" and update.is_newer(release)
+    assert release.version == "99.1.0" and update.is_newer(release) and release.size == len(data)
     (tmp_path / "to").mkdir()
     assert update.download(release, tmp_path / "to").read_bytes() == data
-    release.sha256 = "0" * 64
+    release.size += 1
     with pytest.raises(update.UpdateError, match="不完整"):
         update.download(release, tmp_path / "to")
-    monkeypatch.setattr(update, "LATEST", (tmp_path / "missing.json").as_uri())
-    with pytest.raises(update.UpdateError, match="从文件更新"):
+    publish("99.2.0")                                        # without a small update
+    assert update.latest() == update.Release("99.2.0")
+    publish(__version__)
+    assert not update.is_newer(update.latest())
+
+
+def test_github_does_not_answer(github, monkeypatch):
+    answers, _ = github
+    for code, message in ((403, "访问得太多"), (429, "访问得太多"), (502, "代码 502")):
+        answers["/releases/latest"] = (code, {}, b"")
+        with pytest.raises(update.UpdateError, match=f"{message}.*从文件更新"):
+            update.latest()
+    answers["/releases/latest"] = (200, {}, b"")             # no release at all
+    with pytest.raises(update.UpdateError, match="没有找到发布的版本"):
+        update.latest()
+    monkeypatch.setattr(update, "LATEST", "http://127.0.0.1:9/")
+    with pytest.raises(update.UpdateError, match="检查网络.*从文件更新"):
         update.latest()
 
 
@@ -97,7 +148,7 @@ def test_check_command_and_dialog(appdata, tmp_path, monkeypatch, root):
 
     assert cli.main(["check", "--out", str(tmp_path / "out")]) == 0
     monkeypatch.setattr(update, "app_root", lambda: root)
-    monkeypatch.setattr(update, "latest", lambda: update.Release("99.1.0", "file:///x", "", 700_000))
+    monkeypatch.setattr(update, "latest", lambda: update.Release("99.1.0", "file:///x", 700_000))
     seen = []
 
     def ready(app):

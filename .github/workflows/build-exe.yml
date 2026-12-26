@@ -92,6 +92,23 @@ jobs:
           Copy-Item -Recurse dist/tidyppt-station update-test
           python packaging/try_update.py update-test tidyppt-station-update.zip
           if ($LASTEXITCODE) { exit 1 }
+      - name: Can the users of the last release take the small update?
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Not an error when they cannot (a new runtime needs the full program once), but it should be known.
+          $version = python -c "import tidyppt_station; print(tidyppt_station.__version__)"
+          $last = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name).TrimStart("v")
+          if ([version]$last -ge [version]$version) { Write-Output "$last is not older than $version"; exit 0 }
+          gh release download "v$last" --pattern tidyppt-station-windows.zip --dir last-release
+          if ($LASTEXITCODE) { Write-Output "::warning title=update::v$last could not be downloaded"; exit 0 }
+          Expand-Archive last-release/tidyppt-station-windows.zip last-release
+          $p = Start-Process -Wait -PassThru -FilePath last-release/tidyppt-station/tidyppt-station.exe -ArgumentList "update", "$PWD\tidyppt-station-update.zip"
+          Get-Content "$env:APPDATA/tidyppt-station/logs/update.log" -Tail 1 -Encoding utf8 | ForEach-Object { Write-Output "::notice title=update from $last::$_" }
+          $level = if ($p.ExitCode -eq 0) { "notice" } else { "warning" }
+          Write-Output "::$level title=small update::$last -> $version, exit code $($p.ExitCode)"
+          exit 0
       - name: Setup program
         shell: pwsh
         run: |
