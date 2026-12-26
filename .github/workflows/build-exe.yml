@@ -36,7 +36,7 @@ jobs:
       - name: The exe downloads into the farm's folder, then runs the monitor
         shell: pwsh
         run: |
-          Invoke-WebRequest $env:MOCK_SITE -OutFile mock_site.py
+          Invoke-WebRequest $env:MOCK_SITE -OutFile mock_site.py -MaximumRetryCount 6 -RetryIntervalSec 10
           $site = Start-Process -PassThru -FilePath python -ArgumentList "mock_site.py", "8765"
           Start-Sleep 2
           $root = Join-Path $PWD "data"
