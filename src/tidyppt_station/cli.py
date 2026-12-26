@@ -6,7 +6,9 @@
     tidyppt-station.exe run --start 2024-02-18 --end 2024-02-19 --no-monitor
     tidyppt-station.exe alerts --profile 一场    删除系统关注并记入历史（每 N 分钟的定时任务用这个）
     tidyppt-station.exe monitor --farm 一场      只运行数据监控
+    tidyppt-station.exe update FILE.zip         用小更新包更新程序
     tidyppt-station.exe selftest --out DIR      检查 exe 能否正常启动（打包后自测用）
+    tidyppt-station.exe check --out DIR         同上，但不显示窗口（更新时检查新版本用）
 
 The options of run and alerts are those of tidypptsdd.
 """
@@ -98,8 +100,6 @@ def monitor_only(argv: list[str]) -> int:
 
 def selftest(out: str) -> int:
     """The window opens, Playwright's driver is there, and the monitor writes a report."""
-    import tempfile
-
     from tidypptsdd import cli as sdd_cli
 
     code = sdd_cli.selftest(out)            # Tk and Playwright; also opens our window (see main)
@@ -108,7 +108,26 @@ def selftest(out: str) -> int:
         lines += Path(out, "tidypptsdd-selftest.txt").read_text(encoding="utf-8").splitlines()
     except OSError:
         pass
-    ok = code == 0
+    return _check_monitor(out, lines, code == 0)
+
+
+def check(out: str) -> int:
+    """Everything loads, the window can be built (it is not shown), and the monitor writes a report."""
+    lines, ok = [f"tidyppt-station {__version__}"], True
+    try:
+        from .gui import run_gui
+
+        run_gui(autoclose_ms=300, hidden=True)
+        lines.append("app window built")
+    except Exception as error:  # noqa: BLE001
+        ok = False
+        lines.append(f"ERROR window: {type(error).__name__}: {error}")
+    return _check_monitor(out, lines, ok)
+
+
+def _check_monitor(out: str, lines: list[str], ok: bool) -> int:
+    import tempfile
+
     try:
         from tidypptsdm.datasets import write_example
 
@@ -127,6 +146,25 @@ def selftest(out: str) -> int:
     Path(out).mkdir(parents=True, exist_ok=True)
     Path(out, "tidyppt-station-selftest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return 0 if ok else 1
+
+
+def update_from(package: str) -> int:
+    from tidypptsdd import cli as sdd_cli
+
+    from . import update
+
+    handle, log = sdd_cli._open_log("update", append=True)
+    with handle:
+        root = update.app_root()
+        if root is None:
+            log("只有 tidyppt-station.exe 能用更新包；Python 包请用 pip 更新。")
+            return 2
+        try:
+            log(f"已更新到 {update.install(Path(package), root, update.runtime())}。")
+            return 0
+        except update.UpdateError as error:
+            log(str(error))
+            return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -152,9 +190,11 @@ def main(argv: list[str] | None = None) -> int:
         return sdd_cli.main(argv)
     if command == "monitor":
         return monitor_only(rest)
-    if command == "selftest":
+    if command in ("selftest", "check"):
         out = rest[rest.index("--out") + 1] if "--out" in rest[:-1] else "."
-        return selftest(out)
+        return (selftest if command == "selftest" else check)(out)
+    if command == "update" and len(rest) == 1:
+        return update_from(rest[0])
     print(__doc__)
     return 0
 
