@@ -82,6 +82,8 @@ def run(argv: list[str]) -> int:
     parser.add_argument("--days-ago", type=int, default=1)
     parser.add_argument("--start")
     parser.add_argument("--end")
+    parser.add_argument("--catch-up", type=int)
+    parser.add_argument("--again", action="store_true")
     parser.add_argument("--log")
     parser.add_argument("--config")
     parser.add_argument("--show-browser", action="store_true")
@@ -121,6 +123,9 @@ def run(argv: list[str]) -> int:
             config.browser = entry.get("browser", "edge")
             config.headless = not args.show_browser
             job = config.job(start, end)
+            job.again = args.again
+            job.catch_up = (max(0, args.catch_up) if args.catch_up is not None
+                            else 0 if args.start else sdd_cli.CATCH_UP_DAYS)
             config.download_path = root
             if not job.password:
                 log(f"✗ 站点“{name}”没有保存密码，跳过。")

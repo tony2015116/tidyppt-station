@@ -91,7 +91,7 @@
       <p>选一个场，点“▶ 运行监控”。原始数据和监控结果两个文件夹跟随数据下载页签的数据文件夹，不用另选。</p>
       <ul>
         <li>顶部显示这个场的每个站点今天是否已下载（✓ 已下载 / ○ 还没下载）。</li>
-        <li><b>设置</b>：监控天数、低采食阈值、站采食下降报警、个体采食骤降、未识别报警、栋号位数、测定站类型、截止日期，表格格式选 Excel 或 CSV。</li>
+        <li><b>设置</b>：监控天数、低采食阈值、站采食下降报警、个体采食骤降、未识别报警、站号位数、测定站类型、截止日期，表格格式选 Excel 或 CSV。</li>
         <li><b>离场猪名单…</b>：死亡、淘汰或转出的猪写进名单后不再报警。</li>
         <li>完成后“打开报告”看 <code>index.html</code>，“打开结果文件夹”找 <code>monitor.xlsx</code>。</li>
         <li><b>截止日期</b>留空 = 数据的最后一天；回看历史时填一个日期，如 <code>2025-01-10</code>。</li>
@@ -107,7 +107,7 @@
     <h2>文件夹</h2>
     <p>你只需要选一个<b>数据文件夹</b>。程序按“所属场”分开存放，每个场下面有<b>原始数据</b>（下载的 CSV）和<b>监控结果</b>（报告）。</p>
     <ul>
-      <li>有数据的文件放在 <code>NonEmptyCSVs</code>，空文件放在 <code>EmptyCSVs</code>，再按栋号分子文件夹。</li>
+      <li>有数据的文件放在 <code>NonEmptyCSVs</code>，空文件放在 <code>EmptyCSVs</code>，再按栋号分子文件夹。每台测定站每天一个文件；再次下载时跳过完整的，要重下请勾选“已下载完整的也重新下载”。</li>
       <li>同一个场的第二个站点，数据放在 <code>原始数据\站点名\</code> 下面，互不覆盖。</li>
       <li>监控结果按日期一个文件夹，里面是报告和 Excel 表格。</li>
     </ul>
@@ -156,7 +156,7 @@
       <ol>
         <li>在数据下载页签选好站点和栋号，确认站点勾选了“记住密码”。</li>
         <li>“范围”选<b>当前站点</b>，填名称和时间（如 <code>07:30</code>）。</li>
-        <li>点“添加定时”。每天到点下载<b>昨天</b>的数据。</li>
+        <li>点“添加定时”。每天到点下载<b>昨天</b>的数据，并补上最近 7 天里缺少或不完整的；已下载完整的跳过。</li>
       </ol>
       <p>勾选了“全场下载完自动监控”时，这个场的最后一个定时下载完成后接着监控。</p>
 
@@ -233,7 +233,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.1.6 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.1.7 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 
