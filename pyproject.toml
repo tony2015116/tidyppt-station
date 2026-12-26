@@ -11,12 +11,12 @@ license-files = ["LICENSE"]
 authors = [{ name = "Meng Guo", email = "tony2015116@163.com" }]
 requires-python = ">=3.10"
 dependencies = [
-  # 系统关注 and 数据下载: tidypptsdd 0.2.9 (complete files are skipped, missing ones caught up).
-  # Move to @v0.2.7 once that release is tagged.
-  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@ea95c2ba45292f502b87e432041390df2b025a9a",
-  # 数据监控: tidypptsdm 1.1.8 (reads only new files; 1201 is in house 12).
-  # Move to "tidypptsdm>=1.1.8" once that release is on PyPI.
-  "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@a899e0c6b654b5169dce5eb94fcef8584436c383",
+  # 系统关注 and 数据下载: tidypptsdd 0.3.0 (drives Chrome or Edge by itself, Playwright as the way back).
+  # Move to @v0.3.0 once that release is tagged.
+  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@cba1071fbe7a161608539382e602d9af1a1e1e7a",
+  # 数据监控: tidypptsdm 1.2.0 (the browser draws the report's charts, no matplotlib).
+  # Move to "tidypptsdm>=1.2.0" once that release is on PyPI.
+  "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@f24daf6a0c7646a8108f73ef9db63992c9db5e01",
 ]
 
 [project.optional-dependencies]

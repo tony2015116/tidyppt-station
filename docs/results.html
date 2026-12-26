@@ -39,23 +39,16 @@
     <h2>结果文件夹里有什么</h2>
     <p>每个场一个“监控结果”文件夹，就在数据下载页签选的数据文件夹里（数据监控页签的“监控结果 → 打开”也能直接打开它）。每运行一次，按<b>监控的最后一天</b>建一个日期文件夹；同一天再运行会覆盖这一天的结果。</p>
     <dl class="cols">
-      <dt>index.html</dt><dd>报告。双击用浏览器打开，第一页是总览，后面每台测定站一页。</dd>
-      <dt>img\</dt><dd>报告用的图，每台测定站 4 张 PNG。报告要和它放在一起才显示图。</dd>
+      <dt>index.html</dt><dd>报告。双击用浏览器打开，第一页是总览，后面每台测定站一页。图也在这个文件里，可以单独发给别人。</dd>
       <dt>monitor.xlsx</dt><dd>Excel 工作簿，16 个工作表，带色阶。设置里“表格格式”选 CSV 时改为 6 个 CSV 文件。</dd>
       <dt>离场猪.txt</dt><dd>已死亡、淘汰或转出的猪的耳标号，名单上的猪不再报警。见<a href="#removed">离场猪名单</a>。</dd>
       <dt>tidypptsdm.log</dt><dd>每次运行的记录，出错时的详细信息也在这里。超过 1 MB 时改名为 tidypptsdm.log.1，重新开始写。</dd>
     </dl>
-    <div class="note">整个日期文件夹可以拷贝或压缩后发给别人，离线也能打开报告。</div>
+    <div class="note">只发 <code>index.html</code> 就能看完整的报告，离线也能打开。</div>
   </div>
   <pre>D:\测定站数据\一场\监控结果\
 ├─ 2024-05-24\                 <span class="c">← 监控的最后一天</span>
 │  ├─ index.html              <span class="c">← 报告</span>
-│  ├─ img\
-│  │    station_101_trend.png  <span class="c">← 趋势</span>
-│  │    station_101_intake.png <span class="c">← 采食</span>
-│  │    station_101_weight.png <span class="c">← 体重</span>
-│  │    station_101_hours.png  <span class="c">← 每小时</span>
-│  │    station_102_…
 │  └─ monitor.xlsx            <span class="c">← 表格</span>
 ├─ 2024-05-25\…
 ├─ 离场猪.txt
@@ -80,12 +73,12 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 <section id="log"><div class="wrap">
   <h2>运行信息怎么读</h2>
   <p class="intro">每次运行写五个步骤（每步后面是用时），再写结论。下面是一次有警报的运行（示例数据）：</p>
-  <pre>━━ 2026-12-21 14:05 开始（tidypptsdm 1.1.5） ━━━━━━━
+  <pre>━━ 2026-12-21 14:05 开始（tidypptsdm 1.2.0） ━━━━━━━
 ① 读取数据：1 个文件，3.2 万条记录（NEDAP） · 不到 1 秒
 ② 整理数据：30 头猪，2 台测定站，97 天；0.7% 的访问没读到耳标 · 不到 1 秒
 ③ 计算监控：2024-05-18 至 2024-05-24，7 天（最后一天不完整，用前一天） · 不到 1 秒
-④ 作图：2 台测定站，每台 4 张图 · 2 秒
-⑤ 写出结果：报告和 Excel 工作簿已保存 · 不到 1 秒
+④ 写出报告：2 台测定站，每台 4 张图 · 不到 1 秒
+⑤ 写出表格：Excel 工作簿已保存 · 不到 1 秒
 ━━ 结论 ━━━━━━━━━━━━━━━━━━━━━━━━━━
 2024-05-24：2 台测定站，26 头猪来吃过料，244 次访问，采食 87.3 kg
 ℹ 数据的最后一天 2024-05-25 只到 20:51（导出时这一天还没结束），所以监控到前一天 2024-05-24
@@ -93,7 +86,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
    · 【新】猪 15497（测定站 101）：当天没有访问（最后体重 133.0 kg）
 ⚠ 警告 3 条：未识别过多 1 台（102），低采食 1 头，采食骤降 1 头。明细见报告首页的“今日待办”
 ℹ 长期未访问 1 头（15073）：如果已离场，把耳标号写进结果文件夹里的“离场猪.txt”，就不再报警
-共用时 3 秒。报告：D:\测定站数据\一场\监控结果\2024-05-24\index.html</pre>
+共用时 1 秒。报告：D:\测定站数据\一场\监控结果\2024-05-24\index.html</pre>
   <div class="two" style="margin-top:24px">
     <div>
       <h3>五个步骤</h3>
@@ -101,8 +94,8 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
         <dt>① 读取数据</dt><dd>读了几个导出文件、多少条记录，测定站类型（NEDAP 或 FIRE）。</dd>
         <dt>② 整理数据</dt><dd>全部数据里有多少头猪、几台测定站、跨多少天，以及没读到耳标的访问占比。</dd>
         <dt>③ 计算监控</dt><dd>监控窗口（从哪天到哪天）。括号里说明是否因为最后一天不完整而用了前一天，或是按截止日期回看。</dd>
-        <dt>④ 作图</dt><dd>每台测定站 4 张图。测定站多时会用多个核同时画。</dd>
-        <dt>⑤ 写出结果</dt><dd>报告和 Excel（或 CSV）已保存。</dd>
+        <dt>④ 写出报告</dt><dd>报告已保存，每台测定站 4 张图。</dd>
+        <dt>⑤ 写出表格</dt><dd>Excel（或 CSV）已保存。</dd>
       </dl>
     </div>
     <div>
@@ -203,7 +196,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 
 <section id="station" class="alt"><div class="wrap">
   <h2>测定站页面</h2>
-  <p class="intro">每台测定站一页，从上到下：最后一天的概况、这台站的警报、趋势图、采食图、猪表、体重图、分小时图。点任意一张图可以打开原图放大。</p>
+  <p class="intro">每台测定站一页，从上到下：最后一天的概况、这台站的警报、趋势图、采食图、猪表、体重图、分小时图。鼠标停在图上会显示数值，点图右上角的“另存为图片”可以保存成 PNG。</p>
   <figure><img class="shot" src="img/report-station.png" alt="测定站页面顶部：概况和警报" loading="lazy" width="1100" height="520"><figcaption>测定站 101 页面顶部：最后一天 11 头猪、126 次访问、采食 32.1 kg，下面是 4 条警报（示例数据）</figcaption></figure>
 
   <h3>猪表</h3>
@@ -243,7 +236,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 
 <section id="plots"><div class="wrap">
   <h2>四种图</h2>
-  <p class="intro">每台测定站 4 张图，也在 <code>img\</code> 文件夹里。下面都是测定站 101 的示例。</p>
+  <p class="intro">每台测定站 4 张图，打开报告时由浏览器画出。下面都是测定站 101 的示例。</p>
 
   <div class="two">
     <div>
