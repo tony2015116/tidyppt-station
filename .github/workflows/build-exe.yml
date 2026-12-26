@@ -60,6 +60,7 @@ jobs:
           Write-Output "::notice title=exit::$($p.ExitCode)"
           $files = Get-ChildItem -Recurse "$raw/NonEmptyCSVs" -Filter *.csv
           if (-not $files) { Write-Output "::error::no CSV in $raw/NonEmptyCSVs"; exit 1 }
+          if (Select-String -Path $log -Pattern "换用旧的" -Quiet) { Write-Output "::error::went back to Playwright"; exit 1 }
           # the mock site's files are not real station exports: the monitor must start and say why it stops
           if (-not (Select-String -Path $log -Pattern "开始数据监控" -Quiet)) { Write-Output "::error::the monitor did not start"; exit 1 }
           # 按场定时: the same site as a farm task (password saved with Windows DPAPI)
@@ -80,6 +81,11 @@ jobs:
           if (-not (Select-String -Path $log -Pattern "完成。1/1 个站点" -Quiet)) { Write-Output "::error::the farm task did not finish"; exit 1 }
           if (-not (Test-Path "$raw/NonEmptyCSVs/606")) { Write-Output "::error::no 606 files"; exit 1 }
           Stop-Process -Id $site.Id
+      - name: Nothing large that is not used
+        shell: pwsh
+        run: |
+          $left = Get-ChildItem dist/tidyppt-station -Recurse -Directory | Where-Object Name -in "matplotlib", "PIL"
+          if ($left) { Write-Output "::error::in the exe: $left"; exit 1 }
       - name: Zip
         shell: pwsh
         run: |
