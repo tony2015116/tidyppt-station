@@ -103,6 +103,36 @@ def test_monitor_farm_reads_every_site(appdata):
     assert Path(result["report"]).is_relative_to(appdata / "data" / "一场" / "监控结果")
 
 
+def test_day_downloaded_twice_is_monitored_once(appdata):
+    from tidypptsdm.datasets import load_example
+
+    from tidyppt_station import settings
+
+    settings.use_own_folder()
+    raw = load_example("nedap")
+    raw = raw[raw["location"].astype(str) == "101"]
+    day = raw["visit_time"].astype(str).str[:10]
+    folder = appdata / "data" / "一场" / "原始数据" / "NonEmptyCSVs" / "101"
+    folder.mkdir(parents=True)
+
+    def download(d, on):
+        raw[day == d].to_csv(folder / f"location101_{d}data_{on}download.csv", index=False)
+
+    def feed():
+        lines: list[str] = []
+        result = settings.monitor_farm(appdata / "data", "一场", ["一场"], {}, lines.append)
+        assert result is not None, lines
+        return result["monitor"].stations["feed_kg"].tolist(), lines
+
+    for d in ("2024-05-23", "2024-05-24", "2024-05-25"):
+        download(d, "2024-05-26")
+    once, _ = feed()
+    download("2024-05-25", "2024-05-27")
+    twice, lines = feed()
+    assert twice == once
+    assert any("1 个文件是同一栋号同一天较早下载的" in line for line in lines)
+
+
 def test_run_downloads_then_monitors_the_farm(appdata, monkeypatch):
     from tidypptsdd import cli as sdd_cli
     from tidypptsdd.config import Config, Profile
