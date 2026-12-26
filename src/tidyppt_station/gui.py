@@ -11,6 +11,8 @@ opens; the daily scheduled downloads do the same (see cli.run).
 from __future__ import annotations
 
 import queue
+import tempfile
+import threading
 from pathlib import Path
 
 from tidypptsdd import gui as sdd_gui
@@ -18,7 +20,7 @@ from tidypptsdd.config import Config
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import settings
+from . import settings, update
 
 TITLE = "测定站一站式软件"
 ALERTS, DOWNLOAD, MONITOR = 0, 1, 2
@@ -147,6 +149,9 @@ class StationApp(sdd_gui.App):
         self.tabs.insert(0, self.alerts_tab)     # 系统关注 first, opened at the start
         self.tabs.select(ALERTS)
         self.on_tab()
+        if update.app_root():            # the exe; a Python package is updated with pip
+            self.ttk.Button(root, text="检查更新", command=lambda: UpdateDialog(self)).place(
+                in_=self.tabs, relx=1.0, y=1, anchor="ne")
 
     # ------------------------------------------------------------------ layout
     def _build(self):
@@ -397,6 +402,101 @@ class StationApp(sdd_gui.App):
         self.root.after(150, self.pump)
 
 
+class UpdateDialog:
+    """检查更新: the newest version on GitHub, and a small update from there or from a file."""
+
+    def __init__(self, app: StationApp):
+        tk, ttk = app.tk, app.ttk
+        self.app, self.release, self.answers = app, None, queue.Queue()
+        self.window = win = tk.Toplevel(app.root)
+        win.title("更新程序")
+        win.transient(app.root)
+        win.resizable(False, False)
+        body = ttk.Frame(win, padding=16)
+        body.pack(fill="both", expand=True)
+        self.text = tk.StringVar()
+        ttk.Label(body, textvariable=self.text, wraplength=460, justify="left").pack(anchor="w", fill="x")
+        ttk.Label(body, text="更新不会改动站点、密码、定时任务和已下载的数据。", style="Muted.TLabel").pack(
+            anchor="w", pady=(8, 12))
+        row = ttk.Frame(body)
+        row.pack(fill="x")
+        self.main = ttk.Button(row, text="更新", command=self.update, state="disabled")
+        self.main.pack(side="left")
+        self.file = ttk.Button(row, text="从文件更新…", command=self.from_file)
+        self.file.pack(side="left", padx=8)
+        ttk.Button(row, text="打开发布页", command=self.open_page).pack(side="left")
+        ttk.Button(row, text="关闭", command=win.destroy).pack(side="right", padx=(24, 0))
+        self.run("正在检查有没有新版本……", update.latest, self.found)
+
+    def run(self, text: str, work, then) -> None:
+        """work() in the background, then `then(result)` here."""
+        self.text.set(text)
+        self.main.configure(state="disabled")
+        self.file.configure(state="disabled")
+
+        def background():
+            try:
+                self.answers.put((then, work()))
+            except update.UpdateError as error:
+                self.answers.put((self.failed, error))
+            except Exception as error:  # noqa: BLE001
+                self.answers.put((self.failed, f"没有更新：{type(error).__name__}: {error}"))
+
+        threading.Thread(target=background, daemon=True).start()
+        self.wait()
+
+    def wait(self) -> None:
+        if not self.window.winfo_exists():
+            return
+        try:
+            then, result = self.answers.get_nowait()
+        except queue.Empty:
+            self.window.after(100, self.wait)
+            return
+        self.file.configure(state="normal")
+        then(result)
+
+    def failed(self, error) -> None:
+        self.text.set(str(error))
+
+    def found(self, release: update.Release) -> None:
+        if not update.is_newer(release):
+            self.text.set(f"现在用的 {__version__} 已经是最新版本。")
+        elif not release.url:
+            self.text.set(f"有新版本 {release.version}（现在是 {__version__}），这次没有小更新包，请从发布页下载完整的程序。")
+        else:
+            self.release = release
+            self.text.set(f"有新版本 {release.version}（现在是 {__version__}），需要下载 {release.size / 1e6:.1f} MB。")
+            self.main.configure(state="normal")
+
+    def update(self) -> None:
+        def work():
+            with tempfile.TemporaryDirectory() as folder:
+                return self.install(update.download(self.release, Path(folder)))
+
+        self.run(f"正在下载并检查 {self.release.version}，大约需要半分钟……", work, self.done)
+
+    def from_file(self) -> None:
+        from tkinter import filedialog
+
+        name = filedialog.askopenfilename(parent=self.window, title="选择更新包", filetypes=[("更新包", "*.zip")])
+        if name:
+            self.run("正在检查更新包，大约需要半分钟……", lambda: self.install(Path(name)), self.done)
+
+    @staticmethod
+    def install(package: Path) -> str:
+        return update.install(package, update.app_root(), update.runtime())
+
+    def done(self, version: str) -> None:
+        self.text.set(f"已更新到 {version}。关闭程序再打开就会使用新版本，定时任务下次运行时自动使用。")
+
+    @staticmethod
+    def open_page() -> None:
+        import webbrowser
+
+        webbrowser.open(update.RELEASES)
+
+
 def _schedule_folder(app: StationApp):
     """所有定时任务's 同首页: the folder of the task's site, as the main window would use."""
 
@@ -407,12 +507,14 @@ def _schedule_folder(app: StationApp):
     sdd_gui.ScheduleDialog.main_folder = main_folder
 
 
-def run_gui(autoclose_ms: int | None = None, on_ready=None) -> None:
-    """Open the window. autoclose_ms closes it again (self-test of the exe)."""
+def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False) -> None:
+    """Open the window. autoclose_ms closes it again (self-test of the exe); hidden: never shown."""
     import tkinter as tk
 
     settings.use_own_folder()
     root = tk.Tk()
+    if hidden:
+        root.withdraw()
     root.title(f"tidyppt-station {__version__} - {TITLE}")
     StationApp.base_font, StationApp.mono_font = sdd_gui.apply_style(root)
     root.geometry("880x930")

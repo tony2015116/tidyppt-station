@@ -40,7 +40,7 @@ D:\测定站数据\                         ← 数据文件夹
 
 ## 使用
 
-1. 在 [Releases](https://github.com/tony2015116/tidyppt-station/releases) 下载 `tidyppt-station-windows.zip`，解压到固定的文件夹（如 `D:\tidyppt-station`），双击 `tidyppt-station.exe`。
+1. 在 [Releases](https://github.com/tony2015116/tidyppt-station/releases) 下载 `tidyppt-station-setup.exe`，双击安装，不需要管理员权限。也可以下载 `tidyppt-station-windows.zip`，解压到固定的文件夹（如 `D:\tidyppt-station`），双击 `tidyppt-station.exe`。以后点窗口右上角的“检查更新”，一般只需下载约 1 MB。
 2. **数据下载**：选站点（或新建、填所属场并“保存站点”），填测定站编号或分组、日期，选数据文件夹，点“开始下载”。
 3. **数据监控**：下载完自动打开，显示监控结果，“打开报告”看报告；也可以选场后点“运行监控”。
 4. **系统关注**：打开程序时显示的第一页，用数据下载页签选的站点。
@@ -81,4 +81,7 @@ tidyppt-station.exe monitor --farm 一场           只运行数据监控
 pip install -e ".[test]"
 pytest
 pyinstaller --noconfirm packaging/tidyppt-station.spec
+python packaging/make_app.py
 ```
+
+打包时库的版本固定在 `packaging/versions.txt`。只改程序代码时运行环境不变，用户可以用小更新包；改了这些版本，用户需要重新下载一次完整的程序。
