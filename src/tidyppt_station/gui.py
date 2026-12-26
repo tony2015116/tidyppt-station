@@ -511,6 +511,22 @@ def _schedule_folder(app: StationApp):
     sdd_gui.ScheduleDialog.main_folder = main_folder
 
 
+def set_icon(root) -> bool:
+    """The program's icon for this window and every dialog. In the package, not in the exe,
+    so that a small update brings it too."""
+    import tkinter as tk
+
+    folder = Path(__file__).parent
+    try:
+        if root.tk.call("tk", "windowingsystem") == "win32":
+            root.iconbitmap(default=str(folder / "icon.ico"))  # Windows picks the size it needs
+        else:
+            root.iconphoto(True, tk.PhotoImage(master=root, file=str(folder / "icon.png")))
+    except tk.TclError:  # the program works without its icon
+        return False
+    return True
+
+
 def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False) -> None:
     """Open the window. autoclose_ms closes it again (self-test of the exe); hidden: never shown."""
     import tkinter as tk
@@ -520,6 +536,7 @@ def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False
     if hidden:
         root.withdraw()
     root.title(f"tidyppt-station {__version__} - {TITLE}")
+    set_icon(root)
     StationApp.base_font, StationApp.mono_font = sdd_gui.apply_style(root)
     root.geometry("880x930")
     root.minsize(820, 820)

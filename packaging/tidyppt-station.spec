@@ -42,5 +42,6 @@ exe = EXE(
     name="tidyppt-station",
     console=False,          # a window app; scheduled runs write a log file instead
     upx=False,
+    icon=str(here.parent / "src" / "tidyppt_station" / "icon.ico"),  # not part of the runtime
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="tidyppt-station", upx=False)

@@ -129,6 +129,16 @@ jobs:
           if ($p.ExitCode -ne 0) { exit 1 }
           $p = Start-Process -Wait -PassThru -FilePath setup-test/unins000.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES"
           if ($p.ExitCode -ne 0) { Write-Output "::error title=setup::the uninstaller failed"; exit 1 }
+      - name: The exe and the setup program have the icon
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($file in "dist/tidyppt-station/tidyppt-station.exe", "tidyppt-station-setup.exe") {
+            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $file).Path)
+            $color = $icon.ToBitmap().GetPixel(16, 3).Name   # the green above the pig
+            Write-Output "::notice title=icon::$file $($icon.Width) px, $color"
+            if ($color -ne "ff0f7b5a") { Write-Output "::error title=icon::$file has another icon"; exit 1 }
+          }
       - name: Zip
         shell: pwsh
         run: |
