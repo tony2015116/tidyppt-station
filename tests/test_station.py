@@ -130,7 +130,7 @@ def test_day_downloaded_twice_is_monitored_once(appdata):
     download("2024-05-25", "2024-05-27")
     twice, lines = feed()
     assert twice == once
-    assert any("1 个文件是同一栋号同一天较早下载的" in line for line in lines)
+    assert any("1 个文件是同一测定站同一天较早下载的" in line for line in lines)
 
 
 def test_run_downloads_then_monitors_the_farm(appdata, monkeypatch):
@@ -271,7 +271,7 @@ def test_farm_task_downloads_each_site_then_monitors(appdata, monkeypatch):
     calls, monitored = [], []
 
     def fake_download(job, log, stop=None):
-        calls.append((job.locations, job.download_path, job.date_start))
+        calls.append((job.locations, job.download_path, job.date_start, job.catch_up, job.again))
         log("✓ 栋号 1：有数据")
         return 1, 0, ([] if len(calls) == 1 else ["✗ 栋号 102 失败"])
 
@@ -282,6 +282,7 @@ def test_farm_task_downloads_each_site_then_monitors(appdata, monkeypatch):
     assert code == 1                                     # one file failed
     root = appdata / "data" / "一场" / "原始数据"
     assert [c[:2] for c in calls] == [("301", str(root / "西区")), ("101 102", str(root))]
+    assert {c[3:] for c in calls} == {(7, False)}         # the days missed in the last week too
     assert monitored == ["一场"]
     log = (appdata / "appdata" / "tidyppt-station" / "logs" / "全场.log").read_text(encoding="utf-8")
     assert "站点 1/2：西区" in log and "完成。2/2 个站点，有数据 2 个，无数据 0 个，失败 1 个。" in log

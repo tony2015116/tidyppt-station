@@ -177,7 +177,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
       <tr><td>警报</td><td>这台站的严重 + 警告条数</td></tr>
     </tbody>
   </table>
-  <p style="margin-top:14px"><b>各栋</b>表格同样是最后一天，按测定站编号的前几位（“栋号位数”，默认 1 位）合成栋：测定站数、猪数、访问、采食、头均采食、体重。<b>设置</b>列出这次用的监控窗口和各项报警阈值，方便日后对照。</p>
+  <p style="margin-top:14px"><b>各栋</b>表格同样是最后一天，按测定站编号去掉站号后的部分合成栋（“站号位数”默认 2 位：<code>201</code> 是 2 栋，<code>1201</code> 是 12 栋）：测定站数、猪数、访问、采食、头均采食、体重。<b>设置</b>列出这次用的监控窗口和各项报警阈值，方便日后对照。</p>
 </div></section>
 
 <section id="alerts"><div class="wrap">
@@ -358,7 +358,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
   <p>列出的测定站是窗口内或窗口前 14 天内有访问的站：刚停止记录的站会继续显示两周（并报警），早已撤走的不再列出。</p>
 
   <h3>Houses（monitor_houses.csv）：每栋每天一行</h3>
-  <p><code>house</code>（测定站编号的前“栋号位数”位）、<code>date</code>、<code>n_stations</code>（栋里的测定站数）、<code>n_pigs</code>、<code>n_visits</code>、<code>feed_kg</code>、<code>feed_per_pig_kg</code>、<code>weight_kg</code>，含义同上。</p>
+  <p><code>house</code>（测定站编号去掉最后“站号位数”位）、<code>date</code>、<code>n_stations</code>（栋里的测定站数）、<code>n_pigs</code>、<code>n_visits</code>、<code>feed_kg</code>、<code>feed_per_pig_kg</code>、<code>weight_kg</code>，含义同上。</p>
 
   <h3>Pigs（monitor_pigs.csv）：每头猪一行</h3>
   <table class="stack">
