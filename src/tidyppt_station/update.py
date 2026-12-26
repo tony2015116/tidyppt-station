@@ -12,6 +12,7 @@ Nothing is asked from the internet unless the user clicks 检查更新.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -27,8 +29,9 @@ from pathlib import Path
 from ._version import __version__
 
 RELEASES = "https://github.com/tony2015116/tidyppt-station/releases"
-LATEST = "https://api.github.com/repos/tony2015116/tidyppt-station/releases/latest"
+LATEST = RELEASES + "/latest"
 ASSET = "tidyppt-station-update.zip"
+DOWNLOAD = RELEASES + "/download/v{version}/" + ASSET
 MAX_BYTES = 50_000_000
 CHECK_SECONDS = 180
 
@@ -45,8 +48,7 @@ class NeedsFullProgram(UpdateError):
 class Release:
     version: str
     url: str = ""        # of the small update; "" when the release has none
-    sha256: str = ""
-    size: int = 0
+    size: int = 0        # 0: not known
 
 
 def numbers(version: str) -> tuple[int, ...]:
@@ -70,23 +72,45 @@ def runtime() -> str:
 # --------------------------------------------------------------------------- GitHub
 
 
+def _open(url: str, timeout: int):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "tidyppt-station"}),
+                                  timeout=timeout)
+
+
+def _reason(error: Exception) -> str:
+    """Why GitHub could not be used, and what to do."""
+    if isinstance(error, urllib.error.HTTPError) and error.code in (403, 429):
+        why = f"GitHub 暂时不接受这个网络的访问（代码 {error.code}），通常是同一网络或代理访问得太多，过一会儿再试"
+    elif isinstance(error, urllib.error.HTTPError):
+        why = f"GitHub 没有正常回答（代码 {error.code}），请稍后再试"
+    else:
+        why = f"连不上 GitHub（{getattr(error, 'reason', None) or error}），请检查网络后再试"
+    return f"{why}。也可以点“打开发布页”，用浏览器下载 {ASSET}，再点“从文件更新”。"
+
+
 def latest() -> Release:
-    """The newest release on GitHub."""
-    request = urllib.request.Request(LATEST, headers={"Accept": "application/vnd.github+json",
-                                                      "User-Agent": "tidyppt-station"})
+    """The newest release on GitHub.
+
+    From the ordinary web addresses, not GitHub's API: the API allows 60 requests an hour for
+    everybody behind one address together. releases/latest leads to releases/tag/v<version>."""
     try:
-        with urllib.request.urlopen(request, timeout=20) as answer:
-            data = json.load(answer)
-        release = Release(data["tag_name"].lstrip("v"))
-        numbers(release.version)
-        for asset in data["assets"]:
-            if asset["name"] == ASSET:
-                release.url, release.size = asset["browser_download_url"], asset["size"]
-                release.sha256 = (asset.get("digest") or "").removeprefix("sha256:")
+        with _open(LATEST, 20) as answer:
+            found = re.search(r"/releases/tag/v?([^/?#]+)$", answer.geturl())
+        if not found:
+            raise UpdateError("在 GitHub 上没有找到发布的版本，请稍后再试，或点“打开发布页”查看。")
+        release = Release(found[1])
+        if not is_newer(release):
+            return release
+        url = DOWNLOAD.format(version=release.version)
+        try:
+            with _open(url, 20) as answer:      # only the size is read here
+                release.url, release.size = url, int(answer.headers.get("Content-Length") or 0)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:               # 404: the release has no small update
+                raise
         return release
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise UpdateError(f"连不上 GitHub（{error}）。可以稍后再试，或用浏览器从发布页下载 {ASSET}，"
-                          "再点“从文件更新”。") from None
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        raise UpdateError(_reason(error)) from None
 
 
 def is_newer(release: Release) -> bool:
@@ -95,20 +119,17 @@ def is_newer(release: Release) -> bool:
 
 def download(release: Release, folder: Path) -> Path:
     target = folder / ASSET
-    digest = hashlib.sha256()
     total = 0
     try:
-        request = urllib.request.Request(release.url, headers={"User-Agent": "tidyppt-station"})
-        with urllib.request.urlopen(request, timeout=30) as answer, open(target, "wb") as handle:
+        with _open(release.url, 30) as answer, open(target, "wb") as handle:
             while chunk := answer.read(1 << 16):
                 total += len(chunk)
                 if total > MAX_BYTES:
                     raise UpdateError("更新包太大，没有更新。")
-                digest.update(chunk)
                 handle.write(chunk)
-    except OSError as error:
-        raise UpdateError(f"更新包没有下载完（{error}），请再试一次。") from None
-    if (release.size and total != release.size) or (release.sha256 and digest.hexdigest() != release.sha256):
+    except (OSError, http.client.HTTPException) as error:
+        raise UpdateError(f"更新包没有下载完。{_reason(error)}") from None
+    if release.size and total != release.size:   # every file in it is checked when it is installed
         raise UpdateError("下载的更新包不完整，请再试一次。")
     return target
 

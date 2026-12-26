@@ -466,10 +466,11 @@ class UpdateDialog:
         if not update.is_newer(release):
             self.text.set(f"现在用的 {__version__} 已经是最新版本。")
         elif not release.url:
-            self.text.set(f"有新版本 {release.version}（现在是 {__version__}），这次没有小更新包，请从发布页下载完整的程序。")
+            self.text.set(f"有新版本 {release.version}（现在是 {__version__}），没有找到小更新包。刚发布的版本请过半小时再试，或从发布页下载完整的程序。")
         else:
             self.release = release
-            self.text.set(f"有新版本 {release.version}（现在是 {__version__}），需要下载 {release.size / 1e6:.1f} MB。")
+            size = f"需要下载 {release.size / 1e6:.1f} MB" if release.size else "只需下载小更新包"
+            self.text.set(f"有新版本 {release.version}（现在是 {__version__}），{size}。")
             self.main.configure(state="normal")
 
     def update(self) -> None:
