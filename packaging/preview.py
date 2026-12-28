@@ -1,5 +1,5 @@
 """The pictures of the window in docs/img, with sample data and a real monitor run
-(Linux: for m in alerts download monitor settings schedule farm tasks groups; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+(Linux: for m in alerts download monitor settings schedule farm tasks groups update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
 import datetime as dt, os, shutil, subprocess, sys, webbrowser
 from pathlib import Path
 mode = sys.argv[1]
@@ -100,6 +100,9 @@ def ready(app):
         elif mode == "farm":
             app.schedule_scope.set("farm")
             dialog = app.make_schedule(); dialog.rows.rows[1]["var"].set("batch2"); window = dialog.win
+        elif mode == "update":
+            gui.update.latest = lambda: gui.update.Release("0.3.3", "file:///x", 1_000_000)
+            window = gui.UpdateDialog(app).window
         elif mode == "groups":
             window = app.manage_groups().win
         else:
