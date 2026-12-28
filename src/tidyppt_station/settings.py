@@ -33,7 +33,7 @@ from pathlib import Path
 APP_NAME = "tidyppt-station"
 MODULE = "tidyppt_station"
 RAW, RESULTS = "原始数据", "监控结果"
-DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": ""}
+DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True}
 
 
 def folder() -> Path:

@@ -1,8 +1,12 @@
-"""The window: three tabs on the window of tidypptsdd, in the same plain look.
+"""The window: four tabs in one look (theme.py).
 
 1. 系统关注   tidypptsdd's AlertPanel, for the site chosen on 数据下载
-2. 数据下载   tidypptsdd's download page, with 所属场, one 数据文件夹 and 下载完自动监控
-3. 数据监控   tidypptsdm's desktop app, for one farm; the folders follow 数据下载
+2. 数据下载   tidypptsdd's download, with a row for every station and day (progress.py)
+3. 数据监控   tidypptsdm's desktop app, for one farm; the folders follow 设置
+4. 设置       sites and accounts, 数据文件夹, browser, scheduled tasks
+
+The work is done by the classes of tidypptsdd and tidypptsdm; the pages are laid out here.
+Their methods use the widgets by name (start_button, log_box, b_run ...), so these names stay.
 
 When a download in the window is done, the monitor of the site's farm runs and its tab
 opens; the daily scheduled downloads do the same (see cli.run).
@@ -10,6 +14,8 @@ opens; the daily scheduled downloads do the same (see cli.run).
 
 from __future__ import annotations
 
+import datetime as dt
+import os
 import queue
 import tempfile
 import threading
@@ -17,77 +23,266 @@ from pathlib import Path
 
 from tidypptsdd import gui as sdd_gui
 from tidypptsdd.config import Config
+from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import settings, update
+from . import settings, theme, update
+from .progress import ProgressTable
 
 TITLE = "测定站一站式软件"
-ALERTS, DOWNLOAD, MONITOR = 0, 1, 2
+ALERTS, DOWNLOAD, MONITOR, SETTINGS = 0, 1, 2, 3
+PAGE = (14, 12, 14, 10)
+
+
+def short_path(path: str, limit: int = 36) -> str:
+    """The end of a long path, which tells the folders apart."""
+    return path if len(path) <= limit else "…" + path[-limit + 1:]
+
+
+class AlertPanel(sdd_gui.AlertPanel):
+    """tidypptsdd's 系统关注 tab in the layout of this program. The page address of a site
+    (rarely needed) is set with the site on 设置."""
+
+    def __init__(self, app: "StationApp", parent):
+        tk, ttk = app.tk, app.ttk
+        self.app, self.config, self.win = app, app.config, parent
+        self.messages: queue.Queue = queue.Queue()
+        self.busy = False
+        self.profile = tk.StringVar(value=app.v["profile"].get().strip() or self.config.active_profile)
+        self.url, self.minutes = tk.StringVar(), tk.StringVar(value="10")
+        self.task_text, self.summary, self.warning = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.today_text = tk.StringVar()
+        page = ttk.Frame(parent, padding=PAGE)
+        page.pack(fill="both", expand=True)
+
+        strip = theme.Strip(page)
+        strip.label("站点", "StripMuted")
+        self.box = strip.add(ttk.Combobox(strip.frame, textvariable=self.profile, values=app.profile_names(),
+                                          state="readonly", width=12))
+        self.box.bind("<<ComboboxSelected>>", lambda e: self.load())
+        strip.line()
+        self.state_label = strip.label("")
+        strip.line()
+        strip.label(self.today_text, "StripMuted")
+
+        outer, row = theme.boxed(page)
+        outer.pack(fill="x", pady=(10, 0))
+        ttk.Label(row, text="定时删除　每").pack(side="left")
+        ttk.Entry(row, textvariable=self.minutes, width=5).pack(side="left", padx=6)
+        ttk.Label(row, text="分钟").pack(side="left")
+        self.on_button = ttk.Button(row, text="开启定时", command=self.schedule_on)
+        self.on_button.pack(side="left", padx=(12, 0))
+        self.off_button = ttk.Button(row, text="关闭定时", command=self.schedule_off)
+        self.off_button.pack(side="left", padx=8)
+        ttk.Button(row, text="所有定时任务…", command=self.manage_tasks).pack(side="left")
+        ttk.Label(row, text="Windows 计划任务，关闭程序后照常运行", style="Muted.TLabel").pack(side="left", padx=12)
+        if os.name != "nt":
+            self.on_button.configure(state="disabled")
+
+        # from the bottom up, so that a low window shrinks the tables and not the buttons
+        buttons = ttk.Frame(page)
+        buttons.pack(side="bottom", fill="x", pady=(10, 0))
+        self.run_button = ttk.Button(buttons, text="立即检查并删除", style="Main.TButton", command=lambda: self.run(True))
+        self.run_button.pack(side="right")
+        self.look_button = ttk.Button(buttons, text="只检查不删除", command=lambda: self.run(False))
+        self.look_button.pack(side="right", padx=8)
+        self.log_bar = theme.LogBar(page, app.mono_font, self.open_log)
+        self.log_bar.outer.pack(side="bottom", fill="x", pady=(8, 0))
+        self.log_box = self.log_bar.box
+
+        stats = ttk.Frame(page)
+        stats.pack(fill="both", expand=True, pady=(10, 0))
+        stats.columnconfigure(0, weight=1)
+        stats.rowconfigure(2, weight=1)
+        head = ttk.Frame(stats)
+        head.grid(row=0, column=0, sticky="ew")
+        ttk.Label(head, text="历史统计", style="Section.TLabel").pack(side="left")
+        ttk.Button(head, text="打开历史文件", command=self.open_history).pack(side="right")
+        ttk.Button(head, text="刷新", command=self.refresh).pack(side="right", padx=8)
+        ttk.Label(head, textvariable=self.summary, style="Strong.TLabel").pack(side="left", padx=(12, 0))
+        self.warning_label = ttk.Label(stats, textvariable=self.warning, style="Alert.TLabel", justify="left")
+        self.warning_label.bind("<Configure>", lambda e: self.warning_label.configure(wraplength=e.width - 24))
+        tabs = ttk.Notebook(stats)
+        tabs.grid(row=2, column=0, sticky="nsew", pady=(6, 0))
+        self.day_tree = self._tree(tabs, "每日汇总", self.DAY_COLUMNS)
+        self.kind_tree = self._tree(tabs, "按警报类型", self.KIND_COLUMNS)
+        self.station_tree = self._tree(tabs, "按测定站", self.STATION_COLUMNS)
+        self.recent_tree = self._tree(tabs, "全部记录", self.RECENT_COLUMNS)
+        for tree in (self.day_tree, self.kind_tree, self.station_tree, self.recent_tree):
+            tree.configure(height=3)
+            theme.align_headings(tree)
+            tree.tag_configure("bad", foreground=theme.BAD, background="#FDE8E7")
+
+        self.load()
+        self.win.after(150, self.pump)
+        self.win.after(60_000, self.auto_refresh)
+
+    def refresh(self):
+        super().refresh()
+        entry = next((s for s in self.config.alert_schedules if s.get("name") == self.task_name()), None)
+        if not entry:
+            state, style = "定时删除未开启", "StripMuted"
+        elif entry.get("paused"):
+            state, style = "定时删除已暂停", "StripMuted"
+        else:
+            state, style = f"✓ 定时删除已开启，每 {entry.get('minutes')} 分钟", "StripOk"
+        self.state_label.configure(text=state, style=f"{style}.TLabel")
+        self.today_text.set(self.task_text.get().partition("。")[2].replace("。", "　") or "还没有运行过")
+        for item in self.day_tree.get_children():
+            if str(self.day_tree.set(item, "出错")) not in ("", "0"):
+                self.day_tree.item(item, tags=("bad",))
+
+    def auto_refresh(self):
+        """While the tab is shown, read the history again every minute (the scheduled task adds to it)."""
+        try:
+            if self.app.tabs.index("current") == ALERTS and not self.busy:
+                self.refresh()
+        except Exception:  # noqa: BLE001 - the window is closing
+            return
+        self.win.after(60_000, self.auto_refresh)
+
+    def append(self, text: str):
+        super().append(text)
+        self.log_bar.newest()
+
+    def open_log(self):
+        self.app.open_window_log(sdd_gui.ALERTS_LOG, "还没有在窗口里检查过系统关注。定时删除的日志在“所有定时任务…”里查看。")
+
+    def manage_tasks(self):
+        dialog = super().manage_tasks()
+        dialog.win.geometry("960x620")
+        theme.align_headings(dialog.tree, dialog.runs)
+        return dialog
 
 
 class MonitorPanel(sdm_gui.App):
     """tidypptsdm's window inside the 数据监控 tab, for the farm chosen at the top.
 
-    Its 导出文件夹 / 结果文件夹 are no longer picked: they are the farm's 原始数据 and
-    监控结果 in the data folder of 数据下载. The monitor reads the NonEmptyCSVs of
-    every site of the farm."""
+    Its 导出文件夹 / 结果文件夹 are not picked: they are the farm's 原始数据 and 监控结果 in
+    the data folder. The monitor reads the NonEmptyCSVs of every site of the farm."""
 
     def __init__(self, holder, station: "StationApp"):
-        # tidypptsdm's App calls root.title() and root.minsize(), which a frame does not have
-        holder.title = lambda *a, **k: None
-        holder.minsize = lambda *a, **k: None
-        self.station = station
-        style = station.ttk.Style()
-        theme = style.theme_use()
-        super().__init__(holder)
-        style.theme_use(theme)          # keep the look of the other two tabs
-        self._rebuild(holder.winfo_children()[0])
-
-    def _rebuild(self, main):
-        tk, ttk, st = self.tk, self.ttk, self.station
-        boxes = [w for w in main.winfo_children() if w.winfo_class() == "TLabelframe"]
-        data_box = next(w for w in boxes if str(w.cget("text")) == "数据")
-        for child in data_box.winfo_children():
-            child.destroy()
-        data_box.configure(text="数据（跟随“数据下载”页签的数据文件夹，每个场一个文件夹）")
-        pad = dict(padx=6, pady=4)
+        self.tk, self.ttk, self.root, self.station = station.tk, station.ttk, holder, station
+        tk, ttk, st = self.tk, self.ttk, station
+        self.q: queue.Queue = queue.Queue()
+        self.last_report = self.last_folder = None
+        self.busy = self.in_progress = False
+        s = sdm_gui.load_settings()
+        self.v_data, self.v_out = tk.StringVar(), tk.StringVar()
+        self.v_days = tk.StringVar(value=str(s["days"]))
+        self.v_width = tk.StringVar(value=str(s["station_width"]))
+        self.v_low = tk.StringVar(value=str(s["low_feed_kg"]))
+        self.v_unid = tk.StringVar(value=str(s["max_unidentified_pct"]))
+        self.v_drop = tk.StringVar(value=str(s["max_feed_drop_pct"]))
+        self.v_pigdrop = tk.StringVar(value=str(s.get("pig_drop_pct", 50.0)))
+        self.v_station, self.v_format = tk.StringVar(value=s["station"]), tk.StringVar(value=s["format"])
+        self.v_end, self.v_time = tk.StringVar(value=s.get("end_date", "")), tk.StringVar(value=s["time"])
         self.farm = tk.StringVar(value=st.station["monitor_farm"])
-        ttk.Label(data_box, text="场").grid(row=0, column=0, sticky="w", **pad)
-        top = ttk.Frame(data_box)
-        top.grid(row=0, column=1, columnspan=2, sticky="ew")
-        self.farm_box = ttk.Combobox(top, textvariable=self.farm, state="readonly", width=14)
-        self.farm_box.pack(side="left", padx=6)
-        self.farm_box.bind("<<ComboboxSelected>>", lambda e: self.show_farm())
-        # 下载完自动监控 is set on 数据下载 only; here it is shown, with what the farm waits for
-        self.auto_text = tk.StringVar()
-        ttk.Label(top, textvariable=self.auto_text, style="Muted.TLabel").pack(side="left", padx=(16, 0))
-        st.auto_monitor.trace_add("write", lambda *_: self.show_farm())
-        self.sites_text = tk.StringVar()
-        ttk.Label(data_box, textvariable=self.sites_text, style="Muted.TLabel").grid(
-            row=3, column=0, columnspan=3, sticky="w", **pad)
-        for row, (label, var) in enumerate((("原始数据", self.v_data), ("监控结果", self.v_out)), 1):
-            ttk.Label(data_box, text=label).grid(row=row, column=0, sticky="w", **pad)
-            ttk.Entry(data_box, textvariable=var, state="readonly").grid(row=row, column=1, sticky="ew", **pad)
-            ttk.Button(data_box, text="打开", command=lambda v=var: self.open_dir(v.get())).grid(
-                row=row, column=2, **pad)
-        data_box.columnconfigure(1, weight=1)
+        self.auto_text, self.sites_text, self.out_text = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.status = tk.StringVar(value="选择场，然后点“运行监控”；下载完成后也会自动运行。")
+        page = ttk.Frame(holder, padding=PAGE)
+        page.pack(fill="both", expand=True)
 
-        # The daily scheduled download runs the monitor; tidypptsdm's own task is not needed.
-        sched = next((w for w in boxes if str(w.cget("text")) == "每天定时运行"), None)
-        if sched is not None:
-            box = ttk.LabelFrame(main, text="每天定时运行", padding=8)
-            box.pack(fill="x", pady=(10, 0), before=sched)
-            sched.destroy()
-            ttk.Label(box, text="在“数据下载”页签添加每天定时下载，并勾选“全场下载完自动监控”：同一个场的"
-                                "所有定时下载当天都完成后，按这里的设置监控一次这个场。",
-                      style="Muted.TLabel", wraplength=760, justify="left").pack(side="left", anchor="w")
-        # 用示例数据试一下 would point the folders elsewhere
-        for frame in main.winfo_children():
-            for button in frame.winfo_children():
-                if button.winfo_class() == "TButton" and str(button.cget("text")) == "用示例数据试一下":
-                    button.destroy()
-        self.status.set("选择场，然后点“运行监控”；下载完成后也会自动运行。")
+        strip = theme.Strip(page, "更改设置 ›", lambda: st.tabs.select(SETTINGS))
+        strip.label("场", "StripMuted")
+        self.farm_box = strip.add(ttk.Combobox(strip.frame, textvariable=self.farm, state="readonly", width=12))
+        self.farm_box.bind("<<ComboboxSelected>>", lambda e: self.show_farm())
+        strip.line()
+        strip.label("今天的下载", "StripMuted")
+        strip.label(self.sites_text)
+        strip.line()
+        # 全场下载完自动监控 is set on 数据下载 only; here it is shown
+        strip.label(self.auto_text, "StripMuted")
+        strip.line()
+        strip.label(self.out_text, "StripMuted")
+        st.auto_monitor.trace_add("write", lambda *_: self.show_farm())
+        self._build_settings(page)
+
+        head = ttk.Frame(page)
+        head.pack(fill="x", pady=(12, 6))
+        ttk.Label(head, text="运行信息", style="Section.TLabel").pack(side="left")
+        bottom = ttk.Frame(page)
+        bottom.pack(side="bottom", fill="x", pady=(10, 0))
+        self.b_run = ttk.Button(bottom, text="运行监控", style="Main.TButton", command=self.run)
+        self.b_run.pack(side="right")
+        self.b_report = ttk.Button(bottom, text="打开报告", style="Accent.TButton", command=self.open_report,
+                                   state="disabled")
+        self.b_report.pack(side="right", padx=8)
+        self.b_folder = ttk.Button(bottom, text="打开结果文件夹", command=self.open_folder, state="disabled")
+        self.b_folder.pack(side="right")
+        self.bar = ttk.Progressbar(bottom, mode="determinate", maximum=1.0, length=200)
+        self.bar.pack(side="left")
+        ttk.Label(bottom, textvariable=self.status).pack(side="left", padx=(10, 0))
+        outer, inside = theme.boxed(page, "Log.TFrame", "log", padding=2)
+        outer.pack(fill="both", expand=True)
+        self.log = theme.log_text(inside, st.mono_font, 5)
+        self.log.mark_set("prog", "end")
+        self.log.mark_gravity("prog", "left")
+        holder.after(100, self._poll)
+
+    def _build_settings(self, page):
+        ttk = self.ttk
+        outer, box = theme.boxed(page)
+        outer.pack(fill="x", pady=(10, 0))
+        head = ttk.Frame(box)
+        head.pack(fill="x")
+        self.fold = ttk.Label(head, style="Section.TLabel", cursor="hand2")
+        self.fold.pack(side="left")
+        ttk.Button(head, text="离场猪名单…", command=self.edit_removed).pack(side="right")
+        for text, var in (("监控结果文件夹", self.v_out), ("原始数据文件夹", self.v_data)):
+            ttk.Button(head, text=text, command=lambda v=var: self.open_dir(v.get())).pack(side="right", padx=(0, 8))
+        self.fold_text = ttk.Label(head, style="Muted.TLabel", cursor="hand2")
+        self.fold_text.pack(side="left", padx=(12, 0))
+        for label in (self.fold, self.fold_text):
+            label.bind("<Button-1>", lambda e: self.toggle_settings())
+        self.fields = grid = ttk.Frame(box)
+
+        def field(row, column, label, widget, unit=""):
+            left = 28 if column else 0
+            ttk.Label(grid, text=label).grid(row=row, column=3 * column, sticky="w", padx=(left, 8), pady=3)
+            widget.grid(row=row, column=3 * column + 1, sticky="w", pady=3)
+            ttk.Label(grid, text=unit, style="Muted.TLabel").grid(row=row, column=3 * column + 2, sticky="w", padx=(6, 0))
+
+        def entry(var, width=8):
+            return ttk.Entry(grid, textvariable=var, width=width)
+
+        field(0, 0, "监控天数", entry(self.v_days), "天")
+        field(0, 1, "低采食阈值", entry(self.v_low), "kg/天")
+        field(0, 2, "未识别报警", entry(self.v_unid), "%")
+        field(1, 0, "站号位数", entry(self.v_width), "编号末尾几位是站号，前面是栋号")
+        field(1, 1, "站采食下降报警", entry(self.v_drop), "%（比前几天平均）")
+        field(1, 2, "个体采食骤降", entry(self.v_pigdrop), "%（0 = 不检查）")
+        field(2, 0, "截止日期", entry(self.v_end, 11), "留空 = 数据的最后一天")
+        field(2, 1, "测定站类型", ttk.Combobox(grid, textvariable=self.v_station, state="readonly", width=8,
+                                          values=list(sdm_gui.STATION_CHOICES)))
+        kinds = ttk.Frame(grid)
+        ttk.Radiobutton(kinds, text="Excel", value="xlsx", variable=self.v_format).pack(side="left")
+        ttk.Radiobutton(kinds, text="CSV", value="csv", variable=self.v_format).pack(side="left", padx=(8, 0))
+        ttk.Label(grid, text="表格格式").grid(row=2, column=6, sticky="w", padx=(28, 8), pady=3)
+        kinds.grid(row=2, column=7, columnspan=2, sticky="w")
+        for var in (self.v_days, self.v_low, self.v_unid, self.v_drop, self.v_pigdrop, self.v_end):
+            var.trace_add("write", lambda *_: self._draw_fold())
+        self.settings_open = bool(self.station.station["monitor_settings_open"])
+        self._draw_fold()
+
+    def toggle_settings(self):
+        self.settings_open = not self.settings_open
+        self.station.station["monitor_settings_open"] = self.settings_open
+        settings.save(self.station.station)
+        self._draw_fold()
+
+    def _draw_fold(self):
+        self.fold.configure(text="监控设置 ▾" if self.settings_open else "监控设置 ▸")
+        if self.settings_open:
+            self.fields.pack(fill="x", pady=(4, 0))
+            self.fold_text.configure(text="点标题收起")
+        else:
+            self.fields.pack_forget()
+            end = self.v_end.get().strip()
+            self.fold_text.configure(
+                text=f"{self.v_days.get()} 天{'，到 ' + end if end else ''} · 低采食 {self.v_low.get()} kg/天 · "
+                     f"未识别 {self.v_unid.get()}% · 站下降 {self.v_drop.get()}% · 个体骤降 {self.v_pigdrop.get()}%")
 
     # ------------------------------------------------------------------ farm
     def show_farm(self, farm: str | None = None):
@@ -101,15 +296,16 @@ class MonitorPanel(sdm_gui.App):
         if not farm or not root:
             self.v_data.set("")
             self.v_out.set("")
-            self.sites_text.set("先在“数据下载”页签保存站点并选数据文件夹")
+            self.out_text.set("")
+            self.sites_text.set("先在“设置”页签保存站点并选数据文件夹")
             return
         sites = settings.sites_of(farm, st.profile_names(), st.station) or [farm]
         self.v_data.set(str(Path(root) / farm / settings.RAW))
         self.v_out.set(str(settings.results_folder(root, farm)))
-        self.auto_text.set("全场下载完自动监控：" + ("已开启" if st.auto_monitor.get() else "未开启")
-                           + "（在“数据下载”页签设置）")
+        self.out_text.set(short_path(self.v_out.get()))
+        self.auto_text.set("✓ 下载完自动监控" if st.auto_monitor.get() else "下载完不自动监控")
         paused = settings.paused_sites(st.config.schedules)
-        self.sites_text.set("同一个场的站点一起监控，今天的下载：" + "　".join(
+        self.sites_text.set("　".join(
             f"{site} " + ("✓ 已下载" if settings.downloaded_today("site", site) else
                           "○ 定时已暂停" if site in paused else "○ 还没下载") for site in sites))
 
@@ -123,7 +319,7 @@ class MonitorPanel(sdm_gui.App):
 
         self.show_farm()
         if not self.farm.get():
-            raise Abort("还没有站点。请先在“数据下载”页签保存站点并选数据文件夹。")
+            raise Abort("还没有站点。请先在“设置”页签保存站点并选数据文件夹。")
         if not Path(self.v_data.get()).is_dir():
             raise Abort(f"场“{self.farm.get()}”还没有下载过数据：{self.v_data.get()} 不存在。")
         settings.save(self.station.station)
@@ -145,65 +341,216 @@ class MonitorPanel(sdm_gui.App):
 class StationApp(sdd_gui.App):
     def __init__(self, root, config: Config):
         self.station = settings.load()
+        sdd_gui.AlertPanel = AlertPanel          # the panel that tidypptsdd's App puts in the tab
         super().__init__(root, config)
-        self.alerts.auto_refresh = self._alerts_auto_refresh
-        self._add_monitor()
-        self.tabs.insert(0, self.alerts_tab)     # 系统关注 first, opened at the start
-        self.tabs.select(ALERTS)
+        self.monitor = MonitorPanel(self.monitor_tab, self)
+        self.monitor.show_farm()
+        for name in ("url", "username", "profile", "download_path", "browser"):
+            self.v[name].trace_add("write", lambda *_: self.update_strip())
+        self.headless.trace_add("write", lambda *_: self.update_strip())
+        self.farm.trace_add("write", lambda *_: self.update_strip())
+        self.update_strip()
+        self.tabs.select(ALERTS if config.profiles else SETTINGS)   # a site comes first
         self.on_tab()
         if update.app_root():            # the exe; a Python package is updated with pip
             self.ttk.Button(root, text="检查更新", command=lambda: UpdateDialog(self)).place(
-                in_=self.tabs, relx=1.0, y=1, anchor="ne")
+                in_=self.tabs, relx=1.0, x=-14, y=6, anchor="ne")
 
     # ------------------------------------------------------------------ layout
     def _build(self):
-        super()._build()
-        tk, ttk, v = self.tk, self.ttk, self.v
-        form = self.profile_box.master.master
-        # 所属场, on the right of the site's buttons (instead of the hint 如 一场、二场)
-        for hint in form.grid_slaves(row=0, column=2):
-            hint.destroy()
-        self.farm = tk.StringVar()
-        farm_box = ttk.Frame(form)
-        farm_box.grid(row=0, column=2, sticky="w", padx=(8, 0))
-        ttk.Label(farm_box, text="所属场").pack(side="left")
-        ttk.Entry(farm_box, textvariable=self.farm, width=10).pack(side="left", padx=(4, 0))
-        # 保存到 -> 数据文件夹, with where the chosen site's files go
-        for label in form.grid_slaves(row=8, column=0):
-            label.configure(text="数据文件夹")
-        for row in range(form.grid_size()[1] - 1, 8, -1):   # one row further down, the last one first
-            for widget in form.grid_slaves(row=row):
-                widget.grid(row=row + 1)
-        self.layout_text = tk.StringVar()
-        ttk.Label(form, textvariable=self.layout_text, style="Hint.TLabel").grid(
-            row=9, column=1, columnspan=2, sticky="w", pady=(0, 3))
-        for name in ("profile", "download_path"):
-            v[name].trace_add("write", lambda *_: self.update_layout())
-        self.farm.trace_add("write", lambda *_: self.update_layout())
-        # 按场定时: the daily task downloads this site only, or every site of its farm in turn
-        sched = self.schedule_button.master
+        tk, ttk = self.tk, self.ttk
+        self.farm, self.alert_url = tk.StringVar(), tk.StringVar()
+        self.layout_text, self.site_text = tk.StringVar(), tk.StringVar()
+        self.farm_text, self.account_text, self.folder_text = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.now_text, self.task_count = tk.StringVar(), tk.StringVar()
         self.schedule_scope = tk.StringVar(value="site")
-        scope = ttk.Frame(sched)
-        scope.pack(side="bottom", fill="x", pady=(8, 0), before=sched.winfo_children()[0])
-        ttk.Label(scope, text="范围").pack(side="left")
-        self.scope_site = ttk.Radiobutton(scope, value="site", variable=self.schedule_scope)
-        self.scope_site.pack(side="left", padx=(6, 12))
-        self.scope_farm = ttk.Radiobutton(scope, value="farm", variable=self.schedule_scope)
-        self.scope_farm.pack(side="left")
-        for name in ("profile", "locations"):
-            v[name].trace_add("write", lambda *_: self.update_scope())
-        self.farm.trace_add("write", lambda *_: self.update_scope())
-        self.schedule_scope.trace_add("write", lambda *_: self.scope_name())
-        # 下载完自动监控, on the right of 开始下载 / 停止 / 打开保存文件夹
+        self.scope_site, self.scope_farm = tk.StringVar(), tk.StringVar()
         self.auto_monitor = tk.BooleanVar(value=bool(self.station["monitor_after_download"]))
-        ttk.Checkbutton(self.start_button.master, text="全场下载完自动监控", variable=self.auto_monitor,
-                        command=self.save_station).pack(side="right")
+        self.tabs = ttk.Notebook(self.root, style="Main.TNotebook")
+        self.tabs.pack(fill="both", expand=True)
+        self.alerts_tab, self.download_tab, self.monitor_tab, self.settings_tab = (
+            ttk.Frame(self.tabs) for _ in range(4))
+        for tab, text in ((self.alerts_tab, "系统关注"), (self.download_tab, "数据下载"),
+                          (self.monitor_tab, "数据监控"), (self.settings_tab, "设置")):
+            self.tabs.add(tab, text=text)
+        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.on_tab())
+        self._build_settings()
+        self._build_download()
+        for name in ("profile", "download_path"):
+            self.v[name].trace_add("write", lambda *_: self.update_layout())
+        for name in ("profile", "locations"):
+            self.v[name].trace_add("write", lambda *_: self.update_scope())
+        self.farm.trace_add("write", lambda *_: (self.update_layout(), self.update_scope()))
+        self.schedule_scope.trace_add("write", lambda *_: self.scope_name())
+        self.refresh_groups()
+        self.refresh_schedule_count()
 
-    def _add_monitor(self):
-        self.monitor_tab = self.ttk.Frame(self.tabs)
-        self.tabs.add(self.monitor_tab, text="  数据监控  ")
-        self.monitor = MonitorPanel(self.monitor_tab, self)
-        self.monitor.show_farm()
+    def _build_download(self):
+        ttk, v = self.ttk, self.v
+        page = ttk.Frame(self.download_tab, padding=PAGE)
+        page.pack(fill="both", expand=True)
+
+        strip = theme.Strip(page, "更改设置 ›", lambda: self.tabs.select(SETTINGS))
+        strip.label("站点", "StripMuted")
+        self.profile_box = strip.add(ttk.Combobox(strip.frame, textvariable=v["profile"], state="readonly", width=12,
+                                                  values=self.profile_names()))
+        self.profile_box.bind("<<ComboboxSelected>>", lambda e: self.load_profile(v["profile"].get()))
+        strip.label(self.farm_text, "StripMuted")
+        strip.line()
+        strip.label(self.account_text)
+        strip.line()
+        self.headless_label = strip.label("")
+        strip.line()
+        strip.label("保存到", "StripMuted")
+        strip.label(self.folder_text)
+
+        outer, form = theme.boxed(page)
+        outer.pack(fill="x", pady=(10, 0))
+        form.columnconfigure(1, weight=1)
+        ttk.Label(form, text="测定站").grid(row=0, column=0, sticky="w", padx=(0, 12))
+        ttk.Entry(form, textvariable=v["locations"]).grid(row=0, column=1, sticky="ew")
+        ttk.Label(form, text="如 606, 607、601-610 或分组名", style="Muted.TLabel").grid(row=0, column=2, padx=(10, 0))
+        self.group_bar = ttk.Frame(form)
+        self.group_bar.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(6, 0))
+        ttk.Label(form, textvariable=v["stations"], style="Hint.TLabel").grid(
+            row=2, column=1, columnspan=2, sticky="w", pady=(4, 0))
+        ttk.Label(form, text="日期").grid(row=3, column=0, sticky="w", pady=(6, 0))
+        dates = ttk.Frame(form)
+        dates.grid(row=3, column=1, columnspan=2, sticky="ew", pady=(6, 0))
+        ttk.Entry(dates, textvariable=v["date_start"], width=12).pack(side="left")
+        ttk.Label(dates, text="至").pack(side="left", padx=8)
+        ttk.Entry(dates, textvariable=v["date_end"], width=12).pack(side="left", padx=(0, 6))
+        self.date_buttons = {}
+        for text, back, span in (("昨天", 1, 1), ("前天", 2, 1), ("近7天", 1, 7)):
+            button = ttk.Button(dates, text=text, command=lambda b=back, s=span: self.quick_dates(b, s))
+            button.pack(side="left", padx=(6, 0))
+            self.date_buttons[button] = (back, span)
+        ttk.Label(dates, text="年-月-日，逐天下载", style="Muted.TLabel").pack(side="left", padx=(12, 0))
+        for name in ("date_start", "date_end"):
+            v[name].trace_add("write", lambda *_: self.mark_dates())
+        self.mark_dates()
+        self.tk.Frame(form, bg=theme.C["border"], height=1).grid(row=4, column=0, columnspan=3, sticky="ew", pady=(10, 6))
+        options = ttk.Frame(form)
+        options.grid(row=5, column=0, columnspan=3, sticky="ew")
+        ttk.Checkbutton(options, text="全场下载完自动监控", variable=self.auto_monitor, command=self.save_station).pack(
+            side="left")
+        ttk.Checkbutton(options, text="已下载完整的也重新下载", variable=self.again).pack(side="left", padx=(16, 0))
+        ttk.Button(options, text="所有定时任务…", command=self.manage_schedules).pack(side="right")
+        self.schedule_button = ttk.Button(options, text="添加定时…", command=self.add_schedule)
+        self.schedule_button.pack(side="right", padx=8)
+        ttk.Label(options, textvariable=v["schedule_count"], style="Muted.TLabel").pack(side="right")
+        ttk.Label(options, text="每天定时：", style="Muted.TLabel").pack(side="right")
+
+        # from the bottom up, so that a low window shrinks the table and not the buttons
+        bottom = ttk.Frame(page)
+        bottom.pack(side="bottom", fill="x", pady=(10, 0))
+        self.start_button = ttk.Button(bottom, text="开始下载", style="Main.TButton", command=self.start)
+        self.start_button.pack(side="right")
+        self.stop_button = ttk.Button(bottom, text="停止", command=self.stop, state="disabled")
+        self.stop_button.pack(side="right", padx=8)
+        ttk.Button(bottom, text="打开保存文件夹", command=self.open_folder).pack(side="right")
+        self.progress = ttk.Progressbar(bottom, mode="determinate", length=200)
+        self.progress.pack(side="left")
+        ttk.Label(bottom, textvariable=self.now_text).pack(side="left", padx=(10, 0))
+        self.log_bar = theme.LogBar(page, self.mono_font, self.show_download_log)
+        self.log_bar.outer.pack(side="bottom", fill="x", pady=(8, 0))
+        self.log_box = self.log_bar.box
+        head = ttk.Frame(page)
+        head.pack(fill="x", pady=(12, 6))
+        ttk.Label(head, text="下载进度", style="Section.TLabel").pack(side="left")
+        ttk.Label(head, textvariable=v["status"], style="Strong.TLabel").pack(side="left", padx=(12, 0))
+        self.table = ProgressTable(page)
+        self.table.outer.pack(fill="both", expand=True)
+
+    def _build_settings(self):
+        ttk, v = self.ttk, self.v
+        page = ttk.Frame(self.settings_tab, padding=(18, 14))
+        page.pack(fill="both", expand=True)
+        for column in (0, 1):
+            page.columnconfigure(column, weight=1, uniform="half")
+
+        def section(title, row, column=0, span=1):
+            holder = ttk.Frame(page)
+            holder.grid(row=row, column=column, columnspan=span, sticky="nsew", padx=(16 if column else 0, 0),
+                        pady=(14 if row else 0, 0))
+            ttk.Label(holder, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, 6))
+            outer, inside = theme.boxed(holder, padding=(14, 10))
+            outer.pack(fill="both", expand=True)
+            return inside
+
+        box = section("站点与账号", 0, span=2)
+        box.columnconfigure(1, weight=1)
+        self.site_tree = tree = ttk.Treeview(box, columns=("站点", "所属场", "网址"), show="headings", height=6,
+                                             selectmode="browse")
+        for name, width in (("站点", 100), ("所属场", 90), ("网址", 180)):
+            tree.heading(name, text=name, anchor="w")
+            tree.column(name, width=width, anchor="w")
+        tree.grid(row=0, column=0, sticky="ns", padx=(0, 20))
+        tree.bind("<<TreeviewSelect>>", lambda e: self.pick_site())
+        form = ttk.Frame(box)
+        form.grid(row=0, column=1, sticky="nsew")
+        form.columnconfigure((1, 3), weight=1)
+
+        def field(row, column, label, var, span=1, **options):
+            ttk.Label(form, text=label).grid(row=row, column=2 * column, sticky="w", pady=4,
+                                             padx=(16 if column else 0, 8))
+            entry = ttk.Entry(form, textvariable=var, width=10, **options)
+            entry.grid(row=row, column=2 * column + 1, columnspan=span, sticky="ew", pady=4)
+            return entry
+
+        self.name_entry = field(0, 0, "站点", v["profile"])
+        field(0, 1, "所属场", self.farm)
+        field(1, 0, "网址", v["url"])
+        field(1, 1, "用户名", v["username"])
+        field(2, 0, "密码", v["password"], show="●")
+        remember = ttk.Frame(form)
+        remember.grid(row=2, column=2, columnspan=2, sticky="w", padx=(16, 0))
+        ttk.Checkbutton(remember, text="记住密码", variable=self.remember,
+                        state="normal" if self.can_remember else "disabled").pack(side="left")
+        ttk.Label(remember, text="加密保存在本机" if self.can_remember else "", style="Muted.TLabel").pack(side="left")
+        field(3, 0, "关注页面", self.alert_url, span=3)
+        ttk.Label(form, text="“系统关注”的网址，可不填：默认打开 网址/system/AlarmPage.web，再不行从“维护”菜单进入",
+                  style="Muted.TLabel").grid(row=4, column=1, columnspan=3, sticky="w")
+        buttons = ttk.Frame(form)
+        buttons.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(10, 0))
+        ttk.Button(buttons, text="保存站点", style="Accent.TButton", command=self.save_profile).pack(side="left")
+        ttk.Button(buttons, text="新建", command=self.new_profile).pack(side="left", padx=8)
+        ttk.Button(buttons, text="删除", command=self.delete_profile).pack(side="left")
+        ttk.Label(buttons, textvariable=self.site_text, style="Hint.TLabel").pack(side="left", padx=(12, 0))
+
+        box = section("保存位置", 1, span=2)
+        box.columnconfigure(1, weight=1)
+        ttk.Label(box, text="数据文件夹").grid(row=0, column=0, padx=(0, 10))
+        folder = ttk.Entry(box, textvariable=v["download_path"])
+        folder.grid(row=0, column=1, sticky="ew")
+        folder.bind("<FocusOut>", lambda e: self.save_choices())
+        ttk.Button(box, text="选择…", command=self.browse).grid(row=0, column=2, padx=8)
+        ttk.Button(box, text="打开", command=self.open_folder).grid(row=0, column=3)
+        ttk.Label(box, textvariable=self.layout_text, style="Muted.TLabel").grid(
+            row=1, column=1, columnspan=3, sticky="w", pady=(6, 0))
+
+        box = section("运行方式", 2)
+        row = ttk.Frame(box)
+        row.pack(anchor="w")
+        ttk.Label(row, text="浏览器").pack(side="left", padx=(0, 12))
+        for text, value in (("Edge", "edge"), ("Chrome", "chrome")):
+            ttk.Radiobutton(row, text=text, value=value, variable=v["browser"], command=self.save_choices).pack(
+                side="left", padx=(0, 12))
+        ttk.Checkbutton(box, text="后台运行（不显示浏览器窗口）", variable=self.headless,
+                        command=self.save_choices).pack(anchor="w", pady=(6, 0))
+
+        box = section("定时任务", 2, 1)
+        ttk.Label(box, textvariable=self.task_count).pack(anchor="w")
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(8, 0))
+        ttk.Button(row, text="定时下载任务…", command=self.manage_schedules).pack(side="left")
+        ttk.Button(row, text="定时删除任务…", command=lambda: self.alerts.manage_tasks()).pack(side="left", padx=8)
+
+        box = ttk.Frame(page)
+        box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        ttk.Label(box, text=f"版本 {__version__}，站点、密码和定时任务保存在本机，更新或重装不会丢失", style="Muted.TLabel").pack(side="left")
+        ttk.Button(box, text="打开发布页", command=UpdateDialog.open_page).pack(side="right")
+        self.fill_sites()
 
     def on_tab(self):
         """系统关注 shows the site chosen on 数据下载; 数据监控 that site's farm."""
@@ -214,16 +561,74 @@ class StationApp(sdd_gui.App):
             self.alerts.show_site(self.v["profile"].get().strip())
         elif current == MONITOR and getattr(self, "monitor", None) and not self.monitor.busy:
             self.monitor.show_farm(self.site_farm())
+        elif current == SETTINGS:
+            self.refresh_schedule_count()
 
-    def _alerts_auto_refresh(self):
-        """tidypptsdd refreshes 系统关注 each minute while it is the second tab; here it is the first."""
-        alerts = self.alerts
+    def update_strip(self):
+        """The green line of 数据下载: where it downloads from and to."""
+        site = self.v["profile"].get().strip()
+        self.farm_text.set(f"所属场 {self.site_farm()}" if site else "请选择站点")
+        account = " · ".join(filter(None, (self.v["url"].get().strip(), self.v["username"].get().strip())))
+        self.account_text.set(short_path(account) or "还没有填网址和账号")
+        hidden, browser = self.headless.get(), "Chrome" if self.v["browser"].get() == "chrome" else "Edge"
+        self.headless_label.configure(text=f"✓ {browser} 后台运行" if hidden else f"{browser} 显示窗口",
+                                      style="StripOk.TLabel" if hidden else "StripMuted.TLabel")
+        self.folder_text.set(short_path(self.site_folder(site)) or "还没有选数据文件夹")
+
+    def mark_dates(self):
+        chosen = self.v["date_start"].get().strip(), self.v["date_end"].get().strip()
+        for button, (back, span) in self.date_buttons.items():
+            end = dt.date.today() - dt.timedelta(days=back)
+            on = chosen == ((end - dt.timedelta(days=span - 1)).isoformat(), end.isoformat())
+            button.configure(style="SmallOn.TButton" if on else "Small.TButton")
+
+    def refresh_groups(self):
+        ttk = self.ttk
+        for child in self.group_bar.winfo_children():
+            child.destroy()
+        self.group_buttons = {}
+        for name in list(self.config.groups)[:8]:
+            button = self.group_buttons[name] = ttk.Button(self.group_bar, text=name,
+                                                           command=lambda n=name: self.toggle_group(n))
+            button.pack(side="left", padx=(0, 6))
+        ttk.Button(self.group_bar, text="管理分组…", style="Small.TButton", command=self.manage_groups).pack(side="left")
+        self.update_stations()
+
+    def typed_locations(self) -> list[str]:
+        return self.v["locations"].get().replace("，", ",").replace(",", " ").split()
+
+    def toggle_group(self, name: str):
+        parts = self.typed_locations()
+        if name in parts:
+            self.v["locations"].set(" ".join(part for part in parts if part != name))
+        else:
+            self.add_to_locations(name)
+
+    def update_stations(self):
+        super().update_stations()
+        chosen = self.typed_locations()
+        for name, button in self.group_buttons.items():
+            button.configure(style="SmallOn.TButton" if name in chosen else "Small.TButton")
+
+    def manage_groups(self):
+        dialog = super().manage_groups()
+        dialog.win.geometry("680x420")
+        dialog.listbox.configure(selectbackground=theme.C["select"], selectforeground=theme.C["text"],
+                                 highlightbackground=theme.C["border"], highlightcolor=theme.C["border"])
+        dialog.spec.configure(highlightbackground=theme.C["line"], highlightcolor=theme.C["accent"])
+        return dialog
+
+    def save_choices(self):
+        """What is chosen on 设置 is kept at once, also when nothing is downloaded."""
+        self.remember_choices()
         try:
-            if self.tabs.index("current") == ALERTS and not alerts.busy:
-                alerts.refresh()
-        except Exception:  # noqa: BLE001 - the window is closing
-            return
-        alerts.win.after(60_000, alerts.auto_refresh)
+            self.config.save()
+        except OSError:
+            pass
+
+    def browse(self):
+        super().browse()
+        self.save_choices()
 
     # ------------------------------------------------------------------ farms and folders
     def data_root(self) -> str:
@@ -260,10 +665,10 @@ class StationApp(sdd_gui.App):
         sites = settings.sites_of(farm, self.profile_names(), s) if farm else []
         if site and site not in sites:
             sites.append(site)
-        self.scope_site.configure(text=f"当前站点“{site}”" if site else "当前站点")
+        self.scope_site.set(f"当前站点“{site}”" if site else "当前站点")
         order = " → ".join(sites)
-        self.scope_farm.configure(text=f"整个场“{farm}”（{order}，依次下载，全部下完后监控）" if farm
-                                  else "整个场（依次下载场里的每个站点）")
+        self.scope_farm.set(f"整个场“{farm}”（{order}，依次下载，全部下完后监控）" if farm
+                            else "整个场（依次下载场里的每个站点）")
 
     def scope_name(self):
         """The task's default name: 一场全场 for the whole farm, else the first station or group."""
@@ -291,24 +696,59 @@ class StationApp(sdd_gui.App):
         name = self.v["schedule_name"].get().strip() or f"{farm}全场"
         return farmtask.AddFarmTask(self, farm, name, self.v["schedule_time"].get().strip())
 
+    def add_schedule(self):
+        return AddSchedule(self)
+
     def manage_schedules(self):
         from . import farmtask
 
         return farmtask.schedule_dialog_class()(self)
+
+    def refresh_schedule_count(self):
+        super().refresh_schedule_count()
+        n = len(self.config.alert_schedules)
+        self.task_count.set(f"定时下载：{self.v['schedule_count'].get()}；定时删除系统关注：" + (f"{n} 个" if n else "没有"))
 
     def save_station(self):
         self.station["monitor_after_download"] = bool(self.auto_monitor.get())
         settings.save(self.station)
 
     # ------------------------------------------------------------------ sites
+    def fill_sites(self):
+        """The list on 设置, with the current site selected."""
+        tree, current = self.site_tree, self.v["profile"].get().strip()
+        tree.delete(*tree.get_children())
+        self.shown_site = ""
+        for i, p in enumerate(self.config.profiles):
+            item = tree.insert("", "end", iid=str(i), values=(p.name, settings.farm_of(p.name, self.station), p.url))
+            if p.name == current:
+                self.shown_site = p.name
+                tree.selection_set(item)
+                tree.see(item)
+
+    def pick_site(self):
+        chosen = self.site_tree.selection()
+        if chosen:
+            name = self.config.profiles[int(chosen[0])].name
+            if name != self.shown_site:   # a click, not the selection that fill_sites sets
+                self.site_text.set("")
+                self.load_profile(name)
+
     def load_profile(self, name: str):
         super().load_profile(name)
-        if hasattr(self, "farm") and self.config.profile(name) is not None:
+        if self.config.profile(name) is not None:
             self.farm.set(settings.farm_of(name, self.station))
+            self.alert_url.set(self.config.alert_urls.get(name, ""))
+        self.fill_sites()
 
     def new_profile(self):
-        super().new_profile()
-        self.farm.set("")
+        for var in (self.v["profile"], self.v["url"], self.v["username"], self.v["password"], self.farm,
+                    self.alert_url):
+            var.set("")
+        self.remember.set(False)
+        self.fill_sites()
+        self.name_entry.focus_set()
+        self.site_text.set("填写站点名称、网址和账号后点“保存站点”")
 
     def save_profile(self, quiet: bool = False) -> bool:
         from tkinter import messagebox
@@ -319,7 +759,11 @@ class StationApp(sdd_gui.App):
         except ValueError as error:
             messagebox.showwarning("没有保存", str(error), parent=self.root)
             return False
-        if not super().save_profile(quiet):
+        if self.alert_url.get().strip():
+            self.config.alert_urls[site] = self.alert_url.get().strip()
+        else:
+            self.config.alert_urls.pop(site, None)
+        if not super().save_profile(quiet=True):
             return False
         farms = self.station.setdefault("farms", {})
         if farm == site:
@@ -328,6 +772,10 @@ class StationApp(sdd_gui.App):
             farms[site] = farm
         self.save_station()
         self.farm.set(farm)
+        self.fill_sites()
+        self.site_text.set("" if quiet else f"✓ 已保存站点“{site}”")
+        if self.alerts.profile.get().strip() == site:
+            self.alerts.url.set(self.config.alert_urls.get(site, ""))
         if getattr(self, "monitor", None):
             self.monitor.show_farm()
         return True
@@ -338,13 +786,14 @@ class StationApp(sdd_gui.App):
         if self.config.profile(site) is None and site in self.station.get("farms", {}):
             self.station["farms"].pop(site)
             self.save_station()
+        self.fill_sites()
 
     # ------------------------------------------------------------------ download -> monitor
     def checked_job(self, need_dates: bool = True):
         job, total = super().checked_job(need_dates)
         site = self.v["profile"].get().strip()
         if not site:
-            raise ValueError("请先选择或保存站点：数据按站点所属的场存放。")
+            raise ValueError("请先选择站点，或在“设置”页签新建：数据按站点所属的场存放。")
         job.download_path = self.site_folder(site)
         return job, total
 
@@ -353,6 +802,49 @@ class StationApp(sdd_gui.App):
     def start(self):
         self.downloading_site = self.v["profile"].get().strip()
         super().start()
+
+    def worker(self, job):
+        """The download, after the list of what it will download is shown in the table."""
+        try:
+            todo, _, _ = plan_download(Path(job.download_path).expanduser(), parse_locations(job.locations, job.groups),
+                                       date_range(job.date_start, job.date_end), job.again, job.catch_up)
+        except (ValueError, OSError):   # the download itself says what is wrong
+            todo = []
+        self.messages.put(("plan", todo))
+        super().worker(job)
+
+    def append(self, text: str):
+        super().append(text)
+        self.log_bar.newest()
+        self.table.line(text)
+        self.show_now()
+
+    def show_now(self):
+        """The percentage and the station that is being downloaded, next to the progress bar."""
+        done, total = float(self.progress.cget("value")), float(self.progress.cget("maximum"))
+        self.now_text.set("　".join(filter(None, (f"{done / total:.0%}" if self.total else "", self.table.now_text()))))
+
+    def follow_task(self, name: str, log: Path, on_done=None, timeout_s: int = 90):
+        def done():
+            self.table.finish()
+            self.show_now()
+            if on_done:
+                on_done()
+
+        self.tabs.select(DOWNLOAD)
+        self.table.start([])
+        super().follow_task(name, log, done, timeout_s)
+
+    def open_window_log(self, name: str, missing: str):
+        from tkinter import messagebox
+
+        from tidypptsdd.cli import log_path
+
+        path = log_path(name)
+        if path.exists():
+            sdd_gui.open_path(path)
+        else:
+            messagebox.showinfo("没有日志", missing, parent=self.root)
 
     def start_monitor(self, site: str):
         farm = self.site_farm(site)
@@ -392,7 +884,11 @@ class StationApp(sdd_gui.App):
                 break
             if kind == "log":
                 self.append(payload)
+            elif kind == "plan":
+                self.table.start(payload)
             elif kind == "done":
+                self.table.finish()
+                self.show_now()
                 self.start_button.configure(state="normal")
                 self.stop_button.configure(state="disabled")
                 title, body, ok = payload
@@ -403,6 +899,55 @@ class StationApp(sdd_gui.App):
                 elif not ok:
                     messagebox.showwarning(title, body, parent=self.root)
         self.root.after(150, self.pump)
+
+
+class AddSchedule:
+    """添加定时: name and time of a daily task, for this site or for every site of its farm."""
+
+    def __init__(self, app: StationApp):
+        ttk, v = app.ttk, app.v
+        self.app = app
+        self.window = win = app.tk.Toplevel(app.root)
+        win.title("添加每天定时下载")
+        win.transient(app.root)
+        win.resizable(False, False)
+        body = ttk.Frame(win, padding=16)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(1, weight=1)
+        ttk.Label(body, text="每天到点下载昨天的数据（Windows 计划任务），关闭程序后照常运行。", style="Muted.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        scope = ttk.Frame(body)
+        ttk.Radiobutton(scope, value="site", variable=app.schedule_scope, textvariable=app.scope_site).pack(anchor="w")
+        ttk.Radiobutton(scope, value="farm", variable=app.schedule_scope, textvariable=app.scope_farm).pack(anchor="w")
+        for row, (label, widget, sticky) in enumerate((
+                ("范围", scope, "w"), ("测定站", ttk.Label(body, textvariable=v["locations"], wraplength=460), "w"),
+                ("名称", ttk.Entry(body, textvariable=v["schedule_name"], width=24), "w"),
+                ("时间", ttk.Entry(body, textvariable=v["schedule_time"], width=8), "w")), 1):
+            ttk.Label(body, text=label).grid(row=row, column=0, sticky="nw", padx=(0, 12), pady=5)
+            widget.grid(row=row, column=1, sticky=sticky, pady=5)
+        buttons = ttk.Frame(body)
+        buttons.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        ttk.Button(buttons, text="取消", command=win.destroy).pack(side="right")
+        self.button = ttk.Button(buttons, style="Accent.TButton", command=self.add,
+                                 state="normal" if os.name == "nt" else "disabled")
+        self.button.pack(side="right", padx=8)
+        self.trace = app.schedule_scope.trace_add("write", lambda *_: self.label())
+        win.bind("<Destroy>", self.closed)
+        self.label()
+
+    def label(self):
+        """For a farm, its sites and their stations are asked in a second window."""
+        self.button.configure(text="下一步…" if self.app.schedule_scope.get() == "farm" else "添加定时")
+
+    def closed(self, event):
+        if event.widget is self.window:
+            self.app.schedule_scope.trace_remove("write", self.trace)
+
+    def add(self):
+        before = self.app.config.schedules
+        dialog = self.app.make_schedule()
+        if dialog or self.app.config.schedules is not before:   # a new list: the task was added
+            self.window.destroy()
 
 
 class UpdateDialog:
@@ -423,7 +968,7 @@ class UpdateDialog:
             anchor="w", pady=(8, 12))
         row = ttk.Frame(body)
         row.pack(fill="x")
-        self.main = ttk.Button(row, text="更新", command=self.update, state="disabled")
+        self.main = ttk.Button(row, text="更新", style="Accent.TButton", command=self.update, state="disabled")
         self.main.pack(side="left")
         self.file = ttk.Button(row, text="从文件更新…", command=self.from_file)
         self.file.pack(side="left", padx=8)
@@ -537,9 +1082,9 @@ def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False
         root.withdraw()
     root.title(f"tidyppt-station {__version__} - {TITLE}")
     set_icon(root)
-    StationApp.base_font, StationApp.mono_font = sdd_gui.apply_style(root)
-    root.geometry("880x930")
-    root.minsize(820, 820)
+    StationApp.base_font, StationApp.mono_font = theme.apply(root)
+    root.geometry(f"1080x{min(760, root.winfo_screenheight() - 90)}")   # above the taskbar of a small screen
+    root.minsize(960, 640)
     app = StationApp(root, Config.load())
     _schedule_folder(app)
     if on_ready:

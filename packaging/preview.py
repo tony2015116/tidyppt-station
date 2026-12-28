@@ -1,50 +1,119 @@
-"""Screenshots of the window with sample data and a real monitor run (Linux: xvfb-run python packaging/preview.py alerts|download|monitor)."""
-import json, os, subprocess, sys, time, webbrowser
+"""The pictures of the window in docs/img, with sample data and a real monitor run
+(Linux: for m in alerts download monitor settings schedule farm tasks groups update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+import datetime as dt, os, shutil, subprocess, sys, webbrowser
 from pathlib import Path
-HOME = Path("preview-home").resolve(); os.environ["APPDATA"] = str(HOME / "appdata"); os.environ["HOME"] = str(HOME)
-import shutil; shutil.rmtree(HOME, ignore_errors=True)
+mode = sys.argv[1]
+HOME = Path(f"preview-home/{mode}").resolve(); os.environ["APPDATA"] = str(HOME / "appdata"); os.environ["HOME"] = str(HOME)
+shutil.rmtree(HOME, ignore_errors=True)
 webbrowser.open = lambda *a, **k: True
-from tidyppt_station import settings, gui
+from tidyppt_station import settings, gui, farmtask
 settings.use_own_folder()
+from tidypptsdd import alerts, schedule
 from tidypptsdd.config import Config, Profile
-root_dir = HOME / "测定站数据"
+Profile.remembers_password = property(lambda self: True)
+Profile.password = lambda self: "password"
+TODAY = dt.date.today()
+DAY = (TODAY - dt.timedelta(days=1)).isoformat()
+data = HOME / "测定站数据"
+task = {"browser": "edge", "download_path": ""}
+SCHEDULES = [farmtask.make_entry("一场全场", "07:30", "一场", [{"profile": "一场", "locations": "batch1"}, {"profile": "一场-西区", "locations": "batch2"}], "edge"),
+             {**task, "name": "二场", "time": "08:00", "profile": "二场", "locations": "501-520", "paused": (TODAY - dt.timedelta(days=2)).isoformat()}]
 Config(profiles=[Profile(name="一场", url="http://192.168.1.10", username="admin"),
                  Profile(name="一场-西区", url="http://192.168.1.11", username="admin"),
                  Profile(name="二场", url="http://192.168.2.20", username="test2")],
        active_profile="一场", groups={"batch1": "101,102,103 205-207", "batch2": "301-306"},
-       locations="batch1", download_path=str(root_dir)).save()
+       locations="batch1", download_path=str(data), headless=True, schedules=SCHEDULES if mode != "farm" else [],
+       alert_schedules=[{"name": "系统关注-一场", "minutes": 10, "profile": "一场", "browser": "edge"}]).save()
 settings.save({**settings.load(), "farms": {"一场-西区": "一场"}})
 from tidypptsdm.datasets import write_example
-write_example(root_dir / "一场" / "原始数据" / "NonEmptyCSVs" / "1", "nedap")
-mode = sys.argv[1]
-OUT = Path("docs/img"); OUT.mkdir(parents=True, exist_ok=True)
-def shot(root, name):
-    root.update()
-    subprocess.run(["import", "-window", "root", "-crop", f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_rootx()}+{root.winfo_rooty()}", str(OUT / name)])
+write_example(data / "一场" / "原始数据" / "NonEmptyCSVs" / "1", "nedap")
+OUT = Path("docs/img")
+NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list"}
+
+
+def shot(app, window):
+    if mode in ("download", "settings"):
+        app.v["download_path"].set("D:/测定站数据")
+    elif mode == "monitor":     # the folder of a user, not of this computer
+        app.monitor.out_text.set("D:/测定站数据/一场/监控结果")
+        log = app.monitor.log
+        log.configure(state="normal")
+        while at := log.search(str(HOME), "1.0"):
+            log.delete(at, f"{at} + {len(str(HOME))}c"); log.insert(at, "D:")
+    window.lift(); app.root.update()
+    x, y, w, h = window.winfo_rootx(), window.winfo_rooty(), window.winfo_width(), window.winfo_height()
+    subprocess.run(["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "+repage", str(OUT / f"{NAMES.get(mode, mode)}.png")], check=True)
+    app.root.destroy()
+
+
+def alert_history():
+    """A few days of 系统关注, as the scheduled task writes them."""
+    now = dt.datetime.now()
+    kinds = ["天线无信号", "料槽重量异常", "通讯中断"]
+    rows, runs = [], []
+    for back in range(5):
+        day = TODAY - dt.timedelta(days=back)
+        n = 9 + 3 * back % 7
+        for i in range(n):
+            when = now - dt.timedelta(minutes=12 * i) if back == 0 and i < 4 else dt.datetime.combine(day, dt.time(0, 1)) + dt.timedelta(minutes=(31 * i) % 600)
+            station = "205" if back == 0 and i < 4 else str(101 + (i * 7 + back) % 3)
+            rows.append({"日期": f"{when:%Y-%m-%d %H:%M}", "VPU": "1", "名字": station, "系统提示": kinds[0 if station == "205" else (i + back) % 3], "已删除": "是", "站点": "一场", "类型": kinds[0 if station == "205" else (i + back) % 3]})
+        for i in range(6):
+            runs.append({"开始时间": f"{day} 0{i}:00:00", "方式": "定时", "站点": "一场", "有效": n // 6, "删除": n // 6, "未删除": 0, "结果": "完成", "用时(秒)": 12})
+    alerts.read_history = lambda *a, **k: rows
+    alerts.read_runs = lambda *a, **k: runs
+
+
 def ready(app):
     r = app.root
-    app.v["password"].set("pw"); app.remember.set(True)
-    app.v["date_start"].set("2024-05-25"); app.v["date_end"].set("2024-05-25")
+    app.v["password"].set("password"); app.remember.set(True)
     if mode == "alerts":
-        r.after(1500, lambda: (shot(r, "alerts.png"), r.destroy()))
-        return
-    lines = [f"保存到 {app.site_folder('一场')}", "共 6 台测定站 × 1 天 = 6 个文件。", "正在用 Edge 登录 http://192.168.1.10/login/LoginPage.web ...", "登录成功。",
-             "✓ 测定站 101，2024-05-25：有数据 → NonEmptyCSVs\\101\\location101_2024-05-25data_2024-05-26download.csv",
-             "○ 测定站 103，2024-05-25：无数据 → EmptyCSVs\\103\\location103_2024-05-25data_2024-05-26download.csv",
-             "完成。有数据 5 个，无数据 1 个，失败 0 个。"]
-    app.tabs.select(gui.DOWNLOAD)
-    app.total = 6; app.progress.configure(maximum=6)
-    for l in lines: app.append(l)
-    app.downloading_site = "一场"
-    def done():
-        shot(r, "download.png") if mode == "download" else None
-        app.messages.put(("done", ("下载完成", "ok", True)))
-    r.after(1200, done)
-    def wait():
-        if app.monitor.busy:
-            r.after(500, wait); return
-        shot(r, "monitor.png" if mode == "monitor" else "download-after.png")
-        print("report:", app.monitor.last_report)
-        r.destroy()
-    r.after(3000, wait)
+        app.tabs.select(gui.ALERTS); app.alerts.refresh()
+        app.alerts.append("完成。系统关注 1 条，新记录 1 条，已删除 1 条，未删除 0 条。")
+        r.after(800, shot, app, r)
+    elif mode == "settings":
+        app.tabs.select(gui.SETTINGS); r.after(800, shot, app, r)
+    elif mode == "monitor":
+        for site in ("一场", "一场-西区"):
+            settings.mark_downloaded(site)
+        app.tabs.select(gui.MONITOR); r.update(); app.monitor.run()
+
+        def wait():
+            r.after(300, wait) if app.monitor.busy else shot(app, r)
+        r.after(500, wait)
+    elif mode == "download":
+        app.tabs.select(gui.DOWNLOAD)
+        stations = ["101", "102", "103", "205", "206", "207"]
+        app.table.start([(DAY, s) for s in stations])
+        saved = f"data_{TODAY}download.csv"
+        file = lambda s, kind="NonEmptyCSVs": f"{kind}\\{s}\\location{s}_{DAY}{saved}"
+        for line in ("本次下载 = 6 个文件。", "正在用 Edge 登录 http://192.168.1.10/login/LoginPage.web ...", "登录成功。",
+                     f"✓ 测定站 101，{DAY}：有数据 → {file(101)}", f"测定站 102，{DAY} 没有下载成功：Timeout 20000ms exceeded.",
+                     f"○ 测定站 103，{DAY}：无数据 → {file(103, 'EmptyCSVs')}", f"✓ 测定站 205，{DAY}：有数据 → {file(205)}"):
+            app.append(line)
+        app.start_button.configure(state="disabled"); app.stop_button.configure(state="normal")
+        r.after(800, shot, app, r)
+    else:
+        app.tabs.select(gui.DOWNLOAD)
+        if mode == "schedule":
+            dialog = app.add_schedule(); dialog.button.configure(state="normal"); window = dialog.window
+        elif mode == "farm":
+            app.schedule_scope.set("farm")
+            dialog = app.make_schedule(); dialog.rows.rows[1]["var"].set("batch2"); window = dialog.win
+        elif mode == "update":
+            gui.update.latest = lambda: gui.update.Release("0.3.3", "file:///x", 1_000_000)
+            window = gui.UpdateDialog(app).window
+        elif mode == "groups":
+            window = app.manage_groups().win
+        else:
+            yes = {"last": f"{TODAY} 07:30", "result_text": "成功"}
+            status = {"一场全场": {**yes, "next": f"{TODAY + dt.timedelta(days=1)} 07:30"}, "二场": yes}
+            schedule.task_status = lambda: status
+            dialog = app.manage_schedules(); dialog.reload(status); dialog.tree.selection_set("一场全场"); dialog.show(); window = dialog.win
+        r.after(900, shot, app, window)
+
+
+if mode == "alerts":
+    alert_history()
+gui.update.app_root = lambda: HOME     # 检查更新 is only in the exe
 gui.run_gui(on_ready=ready)
