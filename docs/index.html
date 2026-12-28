@@ -139,7 +139,7 @@
         <li><b>关注页面</b>：“系统关注”的网址，可以不填，默认打开 <code>网址/system/AlarmPage.web</code>，打不开再从“维护”菜单进入。</li>
         <li><b>数据文件夹</b>：只要选这一个，程序按场自动分文件夹，下方会提示数据和报告分别在哪里。</li>
         <li><b>浏览器</b>：Edge 或 Chrome，用电脑上已经装好的，不用另外下载；勾选“后台运行”就不显示浏览器窗口。</li>
-        <li><b>定时任务</b>：查看和修改所有定时下载、定时删除任务。</li>
+        <li><b>定时任务</b>：“定时下载任务…”“定时删除任务…”分别打开两类任务的列表。</li>
       </ul>
     </div>
   </div>
@@ -199,7 +199,7 @@
     <div>
       <h3>每天定时下载一个站点</h3>
       <ol>
-        <li>在数据下载页签选好站点和测定站，确认站点勾选了“记住密码”。</li>
+        <li>在数据下载页签顶部的绿条里选好站点，再选测定站。确认这个站点在“设置”页签勾选了“记住密码”。</li>
         <li>点“添加定时…”，“范围”选<b>当前站点</b>，填名称和时间（如 <code>07:30</code>）。</li>
         <li>点“添加定时”。每天到点下载<b>昨天</b>的数据，并补上最近 7 天里缺少或不完整的；已下载完整的跳过。电脑关机错过了几天，下次运行时会自动补上。</li>
       </ol>
@@ -223,7 +223,7 @@
   <div class="two wide" style="margin-top:40px">
     <div>
       <h3>管理所有定时任务</h3>
-      <p>点“所有定时任务…”打开列表，可以看到每个任务的时间、站点、测定站、下次运行、上次运行和上次结果。</p>
+      <p>点数据下载页签的“所有定时任务…”（或“设置”页签的“定时下载任务…”）打开列表，可以看到每个任务的时间、站点、测定站、下次运行、上次运行和上次结果。</p>
       <ul>
         <li>按场定时的任务按站点分行显示，可以改测定站和顺序。</li>
         <li>“保存修改”“立即运行”“暂停”“查看日志”“删除”“刷新”。</li>
@@ -289,7 +289,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.1 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.2 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 
