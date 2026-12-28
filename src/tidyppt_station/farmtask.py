@@ -55,7 +55,7 @@ def check_entry(entry: dict, config) -> None:
             raise ValueError(f"站点“{site['profile']}”：{error}") from error
         if not profile.remembers_password:
             raise ValueError(f"站点“{site['profile']}”没有保存密码，定时任务无法登录。"
-                             "请先在数据下载页签为它勾选“记住密码”并保存站点。")
+                             "请先在“设置”页签为它勾选“记住密码”并保存站点。")
 
 
 def register(entry: dict) -> None:
@@ -243,7 +243,7 @@ class AddFarmTask:
         self.win = win = tk.Toplevel(app.root)
         win.title(f"按场定时：{farm}")
         win.transient(app.root)
-        win.geometry("640x360")
+        win.minsize(700, 380)
         frame = ttk.Frame(win, padding=12)
         frame.pack(fill="both", expand=True)
         top = ttk.Frame(frame)
@@ -265,7 +265,7 @@ class AddFarmTask:
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", side="bottom")
         ttk.Button(buttons, text="取消", command=win.destroy).pack(side="right")
-        ttk.Button(buttons, text="添加定时", command=self.add).pack(side="right", padx=8)
+        ttk.Button(buttons, text="添加定时", style="Accent.TButton", command=self.add).pack(side="right", padx=8)
 
     def add(self):
         from tkinter import messagebox
@@ -296,9 +296,13 @@ def schedule_dialog_class():
     """所有定时任务 of tidypptsdd, which also shows and edits 按场定时 tasks."""
     from tidypptsdd import gui as sdd_gui
 
+    from . import theme
+
     class ScheduleDialog(sdd_gui.ScheduleDialog):
         def __init__(self, app):
             super().__init__(app)
+            self.win.geometry("960x600")
+            theme.align_headings(self.tree)
             self.tree.column("profile", width=110)
             self.edit = next(w for w in self.tree.master.winfo_children()
                              if w.winfo_class() == "TLabelframe")

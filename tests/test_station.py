@@ -185,7 +185,7 @@ def test_window_tabs_and_folders(appdata):
         out["data"], out["out"] = app.monitor.v_data.get(), app.monitor.v_out.get()
 
     gui.run_gui(autoclose_ms=300, on_ready=ready)
-    assert out["tabs"] == ["系统关注", "数据下载", "数据监控"]
+    assert out["tabs"] == ["系统关注", "数据下载", "数据监控", "设置"]
     assert out["current"] == gui.ALERTS
     assert out["saved"]
     assert out["path"] == str(appdata / "data" / "一场" / "原始数据" / "西区")
@@ -378,7 +378,7 @@ def test_window_farm_task(appdata, monkeypatch):
     out = {}
 
     def ready(app):
-        out["farm_text"] = app.scope_farm.cget("text")
+        out["farm_text"] = app.scope_farm.get()
         app.schedule_scope.set("farm")
         dialog = app.make_schedule()
         out["rows"] = dialog.rows.get()
@@ -403,20 +403,125 @@ def test_window_farm_task(appdata, monkeypatch):
 
 
 @pytest.mark.skipif(not has_display(), reason="no display")
-def test_nothing_covers_anything_on_the_download_page(appdata):
-    """Rows of tidypptsdd's form are moved here: no two widgets may share a cell."""
+def test_every_page_fits_the_smallest_window(appdata):
+    """On a small screen the tables shrink; every button stays inside the window."""
     from tidyppt_station import gui
 
-    cells = []
+    outside = []
 
     def look(app):
-        form = app.profile_box.master.master
-        for widget in form.grid_slaves():
-            at = widget.grid_info()
-            cells.extend((at["row"], at["column"] + n) for n in range(at["columnspan"]))
+        root = app.root
+        width, height = root.minsize()
+        root.geometry(f"{width}x{height}")
+        for page in range(4):
+            app.tabs.select(page)
+            root.update()
+            todo = [app.tabs.nametowidget(app.tabs.select())]
+            while todo:
+                widget = todo.pop()
+                todo += widget.winfo_children()
+                if widget.winfo_class() == "TButton" and widget.winfo_ismapped():
+                    right = widget.winfo_rootx() - root.winfo_rootx() + widget.winfo_reqwidth()
+                    bottom = widget.winfo_rooty() - root.winfo_rooty() + widget.winfo_reqheight()
+                    if right > width or bottom > height or widget.winfo_height() < widget.winfo_reqheight():
+                        outside.append((page, str(widget.cget("text")), right, bottom))
 
     gui.run_gui(autoclose_ms=200, on_ready=look)
-    assert cells and len(cells) == len(set(cells)), sorted(cells)
+    assert not outside
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_progress_table_follows_the_log(appdata, monkeypatch):
+    from tidypptsdd import gui as sdd_gui
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import gui, settings
+
+    settings.use_own_folder()
+    Config(profiles=[Profile(name="一场", url="http://a", username="a")], active_profile="一场",
+           download_path=str(appdata / "data"), locations="101-104").save()
+    out = {}
+
+    def download(job, log, stop):
+        log("本次下载 = 4 个文件。")
+        log("登录成功。")
+        log("✓ 测定站 101，2026-12-27：有数据 → a.csv")
+        log("测定站 102，2026-12-27 没有下载成功：Timeout")
+        log("○ 测定站 103，2026-12-27：无数据 → b.csv")
+        out["log"] = True
+        return 1, 1, ["x"]
+
+    monkeypatch.setattr(sdd_gui, "run_download", download)
+    from tkinter import messagebox
+
+    for name in ("showinfo", "showwarning"):
+        monkeypatch.setattr(messagebox, name, lambda *a, **k: None)
+
+    def states(app):
+        return [app.table.state[item] for item in app.table.tree.get_children()]
+
+    def ready(app):
+        app.auto_monitor.set(False)
+        for name in ("date_start", "date_end"):
+            app.v[name].set("2026-12-27")
+        app.v["password"].set("pw")
+        job, _ = app.checked_job()
+        app.worker(job)
+        while not app.messages.empty():
+            kind, payload = app.messages.get_nowait()
+            if kind == "plan":
+                app.table.start(payload)
+                out["planned"] = states(app)
+            elif kind == "log":
+                app.append(payload)
+        out["running"], out["now"] = states(app), app.now_text.get()
+        app.append("测定站 104，2026-12-27 没有下载成功：Timeout")
+        out["again"] = states(app)
+        app.table.finish()
+        out["stopped"] = states(app)
+        out["last"] = app.log_bar.last.cget("text")
+
+    gui.run_gui(autoclose_ms=200, on_ready=ready)
+    assert out["planned"] == ["wait"] * 4
+    assert out["running"] == ["ok", "retry", "empty", "now"] and "正在下载 104" in out["now"]
+    assert out["again"] == ["ok", "now", "empty", "retry"]
+    assert out["stopped"] == ["ok", "none", "empty", "none"]
+    assert "测定站 104" in out["last"]
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_sites_and_groups_in_the_window(appdata):
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import gui, settings
+
+    settings.use_own_folder()
+    Config(profiles=[Profile(name="一场", url="http://a", username="a"), Profile(name="二场", url="http://b")],
+           active_profile="一场", groups={"b1": "101"}, locations="205",
+           alert_urls={"二场": "http://b/alarm"}).save()
+    out = {}
+
+    def ready(app):
+        app.root.update()
+        app.site_tree.selection_set("1")
+        app.root.update()
+        out["picked"] = (app.v["profile"].get(), app.farm.get(), app.alert_url.get())
+        app.alert_url.set("http://b/other")
+        app.v["profile"].set("二场东区")          # typing a name must not load another site
+        app.root.update()
+        out["typed"] = app.v["profile"].get()
+        out["saved"] = app.save_profile()
+        out["sites"] = [app.site_tree.set(i, "站点") for i in app.site_tree.get_children()]
+        for step in ("on", "off"):
+            app.toggle_group("b1")
+            out[step] = app.v["locations"].get()
+
+    gui.run_gui(autoclose_ms=200, on_ready=ready)
+    assert out["picked"] == ("二场", "二场", "http://b/alarm")
+    assert out["typed"] == "二场东区" and out["saved"]
+    assert out["sites"] == ["一场", "二场", "二场东区"]
+    assert (out["on"], out["off"]) == ("205 b1", "205")
+    assert Config.load().alert_urls == {"二场": "http://b/alarm", "二场东区": "http://b/other"}
 
 
 @pytest.mark.skipif(not has_display(), reason="no display")

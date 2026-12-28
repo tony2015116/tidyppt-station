@@ -59,7 +59,7 @@ section.alt .steps li{background:var(--land)}
 .steps b{display:block;font-size:18px;margin-bottom:4px}
 
 /* tabs list */
-.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:6px 0 34px}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:6px 0 34px}
 .tabs a{display:block;text-decoration:none;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-top:5px solid var(--brown);border-radius:8px;padding:16px 18px}
 .tabs a b{display:block;font-size:20px}.tabs a span{font-size:15px;color:var(--muted)}
 @media(max-width:700px){.tabs{grid-template-columns:minmax(0,1fr)}}
