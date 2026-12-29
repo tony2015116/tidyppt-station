@@ -18,7 +18,7 @@ import datetime as dt
 import sys
 from pathlib import Path
 
-from . import settings
+from . import runlog, settings
 
 FARM_ARG = "--farm-task"
 
@@ -66,7 +66,7 @@ def register(entry: dict) -> None:
 
 # ---------------------------------------------------------------------- the run
 
-def run(argv: list[str]) -> int:
+def run(argv: list[str], tried: int = 0) -> int:
     """`run ... --farm-task NAME`: download each site of the task in turn into its own
     raw folder, in one log; then monitor the farm (once all of it is downloaded today).
     Exit code: 0 all fine, 1 some files or sites failed, 2 nothing could be downloaded."""
@@ -96,7 +96,10 @@ def run(argv: list[str]) -> int:
     log_name = args.log or args.task
     day = (dt.date.today() - dt.timedelta(days=args.days_ago)).isoformat()
     start, end = args.start or day, args.end or args.start or day
-    handle, log = sdd_cli._open_log(log_name)
+    handle, write = sdd_cli._open_log(log_name)
+    lines: list[str] = []
+    log = runlog.tee(write, lines)
+    record = None
     totals = {"ok": 0, "empty": 0, "fail": 0}
     done_sites: list[str] = []
     with handle:
@@ -105,6 +108,7 @@ def run(argv: list[str]) -> int:
             return 2
         root = config.download_path
         farm = entry.get("farm") or settings.farm_of(entry["sites"][0]["profile"], s)
+        record = _record(entry, farm, config, s, root, start, end, tried)
         names = "、".join(site["profile"] for site in entry["sites"])
         log(f"按场定时：场“{farm}”，依次下载 {names}（{start}{'' if end == start else ' 至 ' + end}）。")
         for i, site in enumerate(entry["sites"], 1):
@@ -125,7 +129,7 @@ def run(argv: list[str]) -> int:
             job = config.job(start, end)
             job.again = args.again
             job.catch_up = (max(0, args.catch_up) if args.catch_up is not None
-                            else 0 if args.start else sdd_cli.CATCH_UP_DAYS)
+                            else 0 if args.start else settings.CATCH_UP_DAYS)
             config.download_path = root
             if not job.password:
                 log(f"✗ 站点“{name}”没有保存密码，跳过。")
@@ -154,13 +158,25 @@ def run(argv: list[str]) -> int:
         # follow_task in the window ends at the line that starts with 完成。
         log(f"完成。{len(done_sites)}/{len(entry['sites'])} 个站点，有数据 {totals['ok']} 个，"
             f"无数据 {totals['empty']} 个，失败 {totals['fail']} 个。")
-    code = 2 if not done_sites else 1 if totals["fail"] else 0
-    if not done_sites or args.no_monitor or not s["monitor_after_download"]:
-        return code
-    from .cli import _monitor
+    from .cli import _monitor, _retry, needs_monitor
 
-    result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True)
+    code = 2 if not done_sites else 1 if totals["fail"] else 0
+    again = _retry(log_name, argv, tried) if code and log_name == args.task else ""
+    ended = (record.end(lines, retry=again) if record else None) or {}
+    if (not done_sites or args.no_monitor or not s["monitor_after_download"]
+            or (tried and not needs_monitor(farm, ended))):
+        return code
+    result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True, how="自动")
     return code or result
+
+
+@runlog.quiet
+def _record(entry: dict, farm: str, config, s: dict, root, start: str, end: str, tried: int):
+    from tidypptsdd.downloader import date_range
+
+    sites = {site["profile"]: (settings.raw_folder(root or "", site["profile"], s),
+                               runlog.expand(site["locations"], config.groups)) for site in entry["sites"]}
+    return runlog.Download("重试" if tried else "定时", entry["name"], farm, sites, date_range(start, end))
 
 
 # ---------------------------------------------------------------------- window

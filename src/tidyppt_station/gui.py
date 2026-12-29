@@ -1,9 +1,10 @@
-"""The window: four tabs in one look (theme.py).
+"""The window: five tabs in one look (theme.py).
 
 1. 系统关注   tidypptsdd's AlertPanel, for the site chosen on 数据下载
 2. 数据下载   tidypptsdd's download, with a row for every station and day (progress.py)
 3. 数据监控   tidypptsdm's desktop app, for one farm; the folders follow 设置
-4. 设置       sites and accounts, 数据文件夹, browser, scheduled tasks
+4. 运行统计   how many days the downloads and monitors went well, and what failed (statspage.py)
+5. 设置       sites and accounts, 数据文件夹, browser, scheduled tasks
 
 The work is done by the classes of tidypptsdd and tidypptsdm; the pages are laid out here.
 Their methods use the widgets by name (start_button, log_box, b_run ...), so these names stay.
@@ -27,11 +28,12 @@ from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import batches, settings, theme, update
+from . import batches, runlog, runstats, settings, theme, update
 from .progress import ProgressTable
+from .statspage import StatsPage
 
 TITLE = "测定站一站式软件"
-ALERTS, DOWNLOAD, MONITOR, SETTINGS = 0, 1, 2, 3
+ALERTS, DOWNLOAD, MONITOR, STATS, SETTINGS = 0, 1, 2, 3, 4
 PAGE = (14, 12, 14, 10)
 
 
@@ -42,6 +44,38 @@ def short_text(text: str, limit: int) -> str:
 def short_path(path: str, limit: int = 36) -> str:
     """The end of a long path, which tells the folders apart."""
     return path if len(path) <= limit else "…" + path[-limit + 1:]
+
+
+class TapQueue(queue.Queue):
+    """A queue between a thread and the window that also keeps what the thread put in, for the
+    record of the run. From listen() to release() its "done" waits, so that the window counts
+    the days, or starts the next download, only after the record is written."""
+
+    def __init__(self):
+        super().__init__()
+        self.tap: list = []
+        self.held: list | None = None
+
+    def put(self, item, *args, **kwargs):
+        kind = item[0] if isinstance(item, tuple) else None
+        if self.held is not None:
+            self.tap.append((runlog.stamped(""), item))
+            if kind == "done":
+                self.held.append(item)
+                return
+        super().put(item, *args, **kwargs)
+
+    def listen(self):
+        self.tap, self.held = [], []
+
+    def lines(self, kind: str) -> list[str]:
+        """The texts of the log lines since listen(), each with its time."""
+        return [stamp + str(item[1]) for stamp, item in self.tap if isinstance(item, tuple) and item[0] == kind]
+
+    def release(self):
+        held, self.held, self.tap = self.held or [], None, []
+        for item in held:
+            self.put(item)
 
 
 class AlertPanel(sdd_gui.AlertPanel):
@@ -169,7 +203,7 @@ class MonitorPanel(sdm_gui.App):
     def __init__(self, holder, station: "StationApp"):
         self.tk, self.ttk, self.root, self.station = station.tk, station.ttk, holder, station
         tk, ttk, st = self.tk, self.ttk, station
-        self.q: queue.Queue = queue.Queue()
+        self.q = TapQueue()
         self.last_report = self.last_folder = None
         self.busy = self.in_progress = False
         s = sdm_gui.load_settings()
@@ -207,6 +241,7 @@ class MonitorPanel(sdm_gui.App):
         head = ttk.Frame(page)
         head.pack(fill="x", pady=(12, 6))
         ttk.Label(head, text="运行信息", style="Section.TLabel").pack(side="left")
+        st.stats_link(head, runstats.MONITOR)
         bottom = ttk.Frame(page)
         bottom.pack(side="bottom", fill="x", pady=(10, 0))
         self.b_run = ttk.Button(bottom, text="运行监控", style="Main.TButton", command=self.run)
@@ -349,7 +384,34 @@ class MonitorPanel(sdm_gui.App):
         settings.save(self.station.station)
         return super()._settings()
 
+    started_by_download = False
+
     def _work(self, s: dict) -> None:
+        """The monitor, and its record for 运行统计."""
+        farm, how = self.farm.get(), "自动" if self.started_by_download else "手动"
+        self.started_by_download = False
+        self.q.listen()
+        try:
+            self._monitor_farm(s)
+            self.record(farm, how, s)
+        finally:
+            self.q.release()
+
+    @runlog.quiet
+    def record(self, farm: str, how: str, s: dict) -> None:
+        lines, done = self.q.lines("line"), self.q.held[-1] if self.q.held else ("done", False)
+        runlog.keep_log(f"数据监控：场“{farm}”（窗口）", lines)
+        first = last = ""
+        if done[1]:
+            last = Path(done[3]).name        # the folder of the report is the last day
+            first = (dt.date.fromisoformat(last) - dt.timedelta(days=int(s["days"]) - 1)).isoformat()
+        runlog.monitor_done(how, farm, lines, first, last, done[4] if done[1] else None, ok=bool(done[1]))
+
+    def _done(self, *args) -> None:
+        super()._done(*args)
+        self.station.stats.refresh()
+
+    def _monitor_farm(self, s: dict) -> None:
         st = self.station
         files, clashes = settings.farm_files(st.data_root(), self.farm.get(), st.profile_names(), st.station)
         if clashes:
@@ -373,8 +435,11 @@ class StationApp(sdd_gui.App):
     def __init__(self, root, config: Config):
         self.station = settings.load()
         sdd_gui.AlertPanel = AlertPanel          # the panel that tidypptsdd's App puts in the tab
+        self.fill_jobs: list[tuple] = []         # 补下选中的: what is still to be downloaded
         super().__init__(root, config)
+        self.messages = TapQueue()
         self.monitor = MonitorPanel(self.monitor_tab, self)
+        self.stats = StatsPage(self, self.stats_tab)
         self.monitor.show_farm()
         for name in ("url", "username", "profile", "download_path", "browser"):
             self.v[name].trace_add("write", lambda *_: self.update_strip())
@@ -383,6 +448,9 @@ class StationApp(sdd_gui.App):
         self.update_strip()
         self.tabs.select(ALERTS if config.profiles else SETTINGS)   # a site comes first
         self.on_tab()
+        runlog.tidy()
+        runlog.note_plan(config, self.station)
+        self.stats.refresh()
         if update.app_root():            # the exe; a Python package is updated with pip
             self.ttk.Button(root, text="检查更新", command=lambda: UpdateDialog(self)).place(
                 in_=self.tabs, relx=1.0, x=-14, y=6, anchor="ne")
@@ -394,15 +462,16 @@ class StationApp(sdd_gui.App):
         self.layout_text, self.site_text = tk.StringVar(), tk.StringVar()
         self.farm_text, self.account_text, self.folder_text = tk.StringVar(), tk.StringVar(), tk.StringVar()
         self.now_text, self.task_count = tk.StringVar(), tk.StringVar()
+        self.stats_text = {kind: tk.StringVar() for kind in (runstats.DOWNLOAD, runstats.MONITOR)}
         self.schedule_scope = tk.StringVar(value="site")
         self.scope_site, self.scope_farm = tk.StringVar(), tk.StringVar()
         self.auto_monitor = tk.BooleanVar(value=bool(self.station["monitor_after_download"]))
         self.tabs = ttk.Notebook(self.root, style="Main.TNotebook")
         self.tabs.pack(fill="both", expand=True)
-        self.alerts_tab, self.download_tab, self.monitor_tab, self.settings_tab = (
-            ttk.Frame(self.tabs) for _ in range(4))
+        self.alerts_tab, self.download_tab, self.monitor_tab, self.stats_tab, self.settings_tab = (
+            ttk.Frame(self.tabs) for _ in range(5))
         for tab, text in ((self.alerts_tab, "系统关注"), (self.download_tab, "数据下载"),
-                          (self.monitor_tab, "数据监控"), (self.settings_tab, "设置")):
+                          (self.monitor_tab, "数据监控"), (self.stats_tab, "运行统计"), (self.settings_tab, "设置")):
             self.tabs.add(tab, text=text)
         self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.on_tab())
         self._build_settings()
@@ -490,8 +559,18 @@ class StationApp(sdd_gui.App):
         head.pack(fill="x", pady=(12, 6))
         ttk.Label(head, text="下载进度", style="Section.TLabel").pack(side="left")
         ttk.Label(head, textvariable=v["status"], style="Strong.TLabel").pack(side="left", padx=(12, 0))
+        self.stats_link(head, runstats.DOWNLOAD)
         self.table = ProgressTable(page)
         self.table.outer.pack(fill="both", expand=True)
+
+    def stats_link(self, head, kind: str):
+        """近30天 in short on the right of a title; a click opens 运行统计."""
+        link = self.ttk.Label(head, text="运行统计 ›", style="Strong.TLabel", cursor="hand2")
+        link.pack(side="right")
+        text = self.ttk.Label(head, textvariable=self.stats_text[kind], style="Muted.TLabel", cursor="hand2")
+        text.pack(side="right", padx=(0, 10))
+        for label in (link, text):
+            label.bind("<Button-1>", lambda e: self.tabs.select(STATS))
 
     def _build_settings(self):
         ttk, v = self.ttk, self.v
@@ -592,8 +671,12 @@ class StationApp(sdd_gui.App):
             self.alerts.show_site(self.v["profile"].get().strip())
         elif current == MONITOR and getattr(self, "monitor", None) and not self.monitor.busy:
             self.monitor.show_farm(self.site_farm())
+        elif current == STATS:
+            self.stats.show_farm(self.site_farm())
         elif current == SETTINGS:
             self.refresh_schedule_count()
+        if current == DOWNLOAD:
+            self.stats.refresh()
 
     def update_strip(self):
         """The green line of 数据下载: where it downloads from and to."""
@@ -738,11 +821,15 @@ class StationApp(sdd_gui.App):
     def refresh_schedule_count(self):
         super().refresh_schedule_count()
         n = len(self.config.alert_schedules)
+        if getattr(self, "stats", None):         # a task was added, changed, paused or deleted
+            runlog.note_plan(self.config, self.station)
+            self.stats.refresh()
         self.task_count.set(f"定时下载：{self.v['schedule_count'].get()}；定时删除系统关注：" + (f"{n} 个" if n else "没有"))
 
     def save_station(self):
         self.station["monitor_after_download"] = bool(self.auto_monitor.get())
         settings.save(self.station)
+        runlog.note_plan(self.config, self.station)
 
     # ------------------------------------------------------------------ sites
     def fill_sites(self):
@@ -842,7 +929,61 @@ class StationApp(sdd_gui.App):
         except (ValueError, OSError):   # the download itself says what is wrong
             todo = []
         self.messages.put(("plan", todo))
-        super().worker(job)
+        self.messages.listen()
+        try:
+            record = self.record(job)
+            super().worker(job)
+            lines = self.messages.lines("log")
+            if record:
+                record.end(lines, stopped=self.stop_event.is_set())
+            runlog.keep_log(f"窗口下载：站点“{self.downloading_site}”", lines)
+        finally:
+            self.messages.release()
+
+    @runlog.quiet
+    def record(self, job):
+        site = self.downloading_site
+        return runlog.Download("手动", "", settings.farm_of(site, self.station),
+                               {site: (job.download_path, parse_locations(job.locations, job.groups))},
+                               date_range(job.date_start, job.date_end))
+
+    # ------------------------------------------------------------------ 补下选中的
+    def fill(self, missing: list[tuple[str, str, str]]):
+        """Download these (site, station, day) one site after the other; what is complete is skipped."""
+        jobs: dict[str, tuple[set, set]] = {}
+        for site, station, day in missing:
+            stations, days = jobs.setdefault(site, (set(), set()))
+            stations.add(station)
+            days.add(day)
+        self.before_fill = [self.v[n].get() for n in ("profile", "locations", "date_start", "date_end")]
+        self.fill_jobs = [(site, sorted(stations), min(days), max(days)) for site, (stations, days) in jobs.items()]
+        self.next_fill()
+
+    def next_fill(self) -> bool:
+        """Start the next site of 补下选中的. False when there is none, or it cannot start."""
+        if not self.fill_jobs:
+            return False
+        site, stations, first, last = self.fill_jobs.pop(0)
+        self.tabs.select(DOWNLOAD)
+        self.load_profile(site)
+        for name, value in (("locations", " ".join(stations)), ("date_start", first), ("date_end", last)):
+            self.v[name].set(value)
+        self.start()
+        if str(self.start_button.cget("state")) != "disabled":    # no password, for example: start() said so
+            self.end_fill()
+            return False
+        return True
+
+    def end_fill(self):
+        """The site, stations and dates that were typed before 补下选中的."""
+        self.fill_jobs = []
+        if self.before_fill:
+            (site, *rest), self.before_fill = self.before_fill, None
+            self.load_profile(site)
+            for name, value in zip(("locations", "date_start", "date_end"), rest):
+                self.v[name].set(value)
+
+    before_fill: list | None = None
 
     def append(self, text: str):
         super().append(text)
@@ -859,6 +1000,7 @@ class StationApp(sdd_gui.App):
         def done():
             self.table.finish()
             self.show_now()
+            self.stats.refresh()
             if on_done:
                 on_done()
 
@@ -882,6 +1024,7 @@ class StationApp(sdd_gui.App):
         self.append(f"→ 接着运行数据监控：场“{farm}”（结果见“数据监控”页签）…")
         self.tabs.select(MONITOR)
         self.monitor.show_farm(farm)
+        self.monitor.started_by_download = True
         self.monitor.v_end.set("")      # up to the last day that was downloaded
         self.monitor.run()
 
@@ -924,6 +1067,13 @@ class StationApp(sdd_gui.App):
                 self.stop_button.configure(state="disabled")
                 title, body, ok = payload
                 downloaded = title != "下载未完成" and not self.stop_event.is_set()
+                self.stats.refresh()
+                if self.fill_jobs and not self.stop_event.is_set():
+                    if downloaded:
+                        settings.mark_downloaded(self.downloading_site)
+                    if self.next_fill():
+                        continue
+                self.end_fill()
                 waiting = self.after_download(self.downloading_site) if downloaded else None
                 if waiting is None:
                     (messagebox.showinfo if ok else messagebox.showwarning)(title, body, parent=self.root)
