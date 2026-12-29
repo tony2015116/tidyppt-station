@@ -1,9 +1,13 @@
 """开始测定日期: the first test day of each batch of a farm.
 
-A batch is a daily download task (its 名称, such as batch1); its stations are those that the
-task downloads. The names of tasks are unique, also between farms. station.json keeps the dates:
+A daily task of one site is one batch, called as the task (its 名称, such as batch1). A 按场定时
+task has a batch in each of its rows: several for one site, or one batch in several sites. Its
+stations are those that the task downloads. station.json keeps the dates, by the name of the
+task (unique, also between farms), and by task/batch for a batch with another name:
 
-    "batch_starts": {"batch1": "2026-12-01", "batch2": "2026-12-20"}
+    "batch_starts": {"batch1": "2026-12-01", "一场全场/batch2": "2026-12-20"}
+
+A batch with the same name in two tasks of a farm is one batch.
 
 The monitor leaves out the data of a station before the date of its batch. When a station
 is in several tasks (batches that followed each other), tidypptsdm takes the last date up
@@ -32,34 +36,68 @@ def parse_day(text: str) -> str:
         raise ValueError(f"日期“{text}”不对，请写成 2026-12-20 这样。") from None
 
 
-def tasks_of(farm: str, schedules: list[dict], s: dict) -> dict[str, list[str]]:
-    """The batches of a farm: {task: the stations or groups it downloads there}."""
-    out: dict[str, list[str]] = {}
+def rows_of(task: dict) -> list[tuple[str, str, str]]:
+    """(batch, site, stations or groups) of a daily task. Rows from before 0.3.4 have no batch
+    of their own: theirs is the task."""
+    return [(row.get("batch") or task.get("name", ""), row.get("profile", ""), row.get("locations", ""))
+            for row in (task.get("sites") or [{**task, "batch": ""}])]
+
+
+def key_of(task: str, batch: str) -> str:
+    return task if batch == task else f"{task}/{batch}"
+
+
+def _rows(farm: str, schedules: list[dict], s: dict):
+    """(task, batch, stations or groups) of every row for a site of the farm."""
     for task in schedules:
-        for site in task.get("sites") or [task]:
-            if task.get("name") and settings.farm_of(site.get("profile", ""), s) == farm:
-                out.setdefault(task["name"], []).append(site.get("locations", ""))
+        for batch, site, locations in rows_of(task):
+            if task.get("name") and settings.farm_of(site, s) == farm:
+                yield task, batch, locations
+
+
+def tasks_of(farm: str, schedules: list[dict], s: dict) -> dict[str, list[str]]:
+    """The batches of a farm: {batch: the stations or groups that are downloaded for it}."""
+    out: dict[str, list[str]] = {}
+    for _, batch, locations in _rows(farm, schedules, s):
+        out.setdefault(batch, []).append(locations)
     return out
 
 
+def running(farm: str, schedules: list[dict], s: dict) -> set[str]:
+    """The batches with a task that is not paused."""
+    return {batch for task, batch, _ in _rows(farm, schedules, s) if not task.get("paused")}
+
+
 def of_farm(farm: str, schedules: list[dict], s: dict) -> dict[str, str]:
-    """The dates that are set, {task: day}, in the order of the tasks."""
-    dates = s.get(KEY) or {}
-    return {name: dates[name] for name in tasks_of(farm, schedules, s) if dates.get(name)}
+    """The dates that are set, {batch: day}, in the order of the tasks."""
+    dates, out = s.get(KEY) or {}, {}
+    for task, batch, _ in _rows(farm, schedules, s):
+        if day := dates.get(key_of(task["name"], batch)):
+            out.setdefault(batch, day)
+    return out
 
 
-def set_dates(dates: dict[str, str], s: dict) -> None:
-    """'' takes the date of a batch away; batches that are not named stay as they are."""
-    s[KEY] = {name: day for name, day in {**(s.get(KEY) or {}), **dates}.items() if day}
+def set_dates(farm: str, dates: dict[str, str], schedules: list[dict], s: dict) -> None:
+    """{batch: day}; '' takes the date away; batches that are not named stay as they are."""
+    new = dict(s.get(KEY) or {})
+    for task, batch, _ in _rows(farm, schedules, s):
+        if batch in dates:
+            new[key_of(task["name"], batch)] = dates[batch]
+    s[KEY] = {key: day for key, day in new.items() if day}
 
 
-def rename(old: str, new: str | None, s: dict) -> bool:
-    """A task got another name, or was deleted (new = None). True when a date changed."""
-    dates = s.get(KEY) or {}
-    if old not in dates:
-        return False
-    set_dates({old: "", **({new: dates[old]} if new else {})}, s)
-    return True
+def follow(old: dict, new: dict | None, s: dict, came_from: dict[str, str] | None = None) -> bool:
+    """A task was changed, or deleted (new = None): the dates go with its batches.
+    came_from: {batch now: its name before}. True when a date changed."""
+    came_from, dates = came_from or {}, dict(s.get(KEY) or {})
+    before = {batch: dates.pop(key_of(old["name"], batch), "") for batch in {batch for batch, _, _ in rows_of(old)}}
+    for batch, _, _ in rows_of(new) if new else ():
+        origin = came_from.get(batch) or ("" if batch in came_from.values() else batch)
+        if before.get(origin):
+            dates[key_of(new["name"], batch)] = before[origin]
+    changed = dates != (s.get(KEY) or {})
+    s[KEY] = dates
+    return changed
 
 
 def stations_of(locations: list[str], groups: dict[str, str]) -> list[str]:
@@ -88,7 +126,7 @@ def short_text(farm: str, schedules: list[dict], s: dict) -> str:
 
 
 class BatchDates:
-    """批次 | 开始测定日期 | 测定站, one row per daily download task of the farm."""
+    """批次 | 开始测定日期 | 测定站, one row per batch of the daily download tasks of the farm."""
 
     SHOWN = 9    # rows; more of them scroll
 
@@ -102,7 +140,7 @@ class BatchDates:
         win.minsize(620, 260)
         frame = ttk.Frame(win, padding=16)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="开始测定日期之前的数据不监控；留空 = 按监控天数全部监控。批次就是定时下载任务的名称。\n"
+        ttk.Label(frame, text="开始测定日期之前的数据不监控；留空 = 按监控天数全部监控。批次来自定时下载任务。\n"
                               "一台测定站在几个批次里时，用最近开始的一个。定时下载后的自动监控也按这里的日期。",
                   style="Muted.TLabel", justify="left").pack(anchor="w", pady=(0, 10))
         buttons = ttk.Frame(frame)
@@ -119,12 +157,13 @@ class BatchDates:
         from tidypptsdd.gui import station_summary
 
         config, rows = self.app.config, []
+        active = running(self.farm, config.schedules, self.app.station)
         for name, locations in tasks_of(self.farm, config.schedules, self.app.station).items():
             try:
                 text = station_summary(stations_of(locations, config.groups))
             except ValueError as error:
                 text = f"⚠ {error}"
-            rows.append((name, text + ("（定时已暂停）" if config.schedule(name).get("paused") else "")))
+            rows.append((name, text + ("" if name in active else "（定时已暂停）")))
         return rows
 
     def draw(self):
@@ -135,7 +174,7 @@ class BatchDates:
         saved = of_farm(self.farm, self.app.config.schedules, self.app.station)
         self.vars = {name: self.vars.get(name) or tk.StringVar(value=saved.get(name, "")) for name, _ in rows}
         if not rows:
-            ttk.Label(self.area, text="这个场还没有定时下载任务。请先在“数据下载”页签点“添加定时…”，每批建一个任务，名称写批次。").pack(anchor="w")
+            ttk.Label(self.area, text="这个场还没有定时下载任务。请先在“数据下载”页签点“添加定时…”，每批建一个任务，或者在按场定时里每批写一行。").pack(anchor="w")
             return
         table = self.area
         if len(rows) > self.SHOWN:
@@ -189,7 +228,7 @@ class BatchDates:
             except ValueError as error:
                 messagebox.showwarning("没有保存", f"批次“{name}”：{error}", parent=self.win)
                 return
-        set_dates(starts, self.app.station)
+        set_dates(self.farm, starts, self.app.config.schedules, self.app.station)
         settings.save(self.app.station)
         self.win.destroy()
         self.on_save()

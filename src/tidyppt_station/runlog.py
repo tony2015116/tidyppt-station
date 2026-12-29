@@ -104,17 +104,30 @@ def expand(locations: str, groups: dict) -> list[str]:
 
 
 def tasks_now(config, s: dict) -> list[dict]:
-    """The daily tasks that run (paused ones do not), with the stations of each site."""
+    """The daily tasks that run (paused ones do not), with the stations of each site; "batches"
+    ({batch: the same}) only when they are not simply the task."""
+    from . import batches
+
     out = []
     for task in config.schedules:
         if not task.get("name") or task.get("paused"):
             continue
-        sites = task.get("sites") or [task]
+        sites: dict[str, list[str]] = {}
+        parts: dict[str, dict[str, list[str]]] = {}
+        for batch, site, locations in batches.rows_of(task):
+            stations = expand(locations, config.groups)
+            for found in (sites, parts.setdefault(batch, {})):
+                found[site] = list(dict.fromkeys(found.get(site, []) + stations))
         out.append({"name": task["name"], "time": task.get("time", ""),
-                    "farm": settings.farm_of(task.get("profile", ""), s),
-                    "sites": {site.get("profile", ""): expand(site.get("locations", ""), config.groups)
-                              for site in sites}})
+                    "farm": settings.farm_of(task.get("profile", ""), s), "sites": sites,
+                    **({} if list(parts) == [task["name"]] else {"batches": parts})})
     return out
+
+
+def by_batch(tasks: list[dict]) -> list[dict]:
+    """The tasks of tasks_now() or of a plan, one for each batch: "name" is the batch, "task" the task."""
+    return [{**task, "name": batch, "task": task["name"], "sites": sites} for task in tasks
+            for batch, sites in (task.get("batches") or {task["name"]: task["sites"]}).items()]
 
 
 @quiet

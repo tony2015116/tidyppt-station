@@ -132,7 +132,7 @@ class _Files:
 
 def compute(root: str, farm: str, config, s: dict, records: list[dict], days: int = 30, batch: str = "",
             now: dt.datetime | None = None) -> Result:
-    """The last `days` days of a farm; batch: only the download task of this name."""
+    """The last `days` days of a farm; batch: only the batch of this name (see batches.py)."""
     return _Farm(root, farm, config, s, records, days, now or dt.datetime.now()).result(batch)
 
 
@@ -144,7 +144,7 @@ class _Farm:
         self.sites = settings.sites_of(farm, [p.name for p in config.profiles], s) or [farm]
         self.plans = [r for r in records if r["kind"] == "plan"]
         self.since = records[0]["at"][:10] if records else "9999"
-        self.current = [t for t in runlog.tasks_now(config, s) if t["farm"] == farm]
+        self.current = [t for t in runlog.by_batch(runlog.tasks_now(config, s)) if t["farm"] == farm]
         ends = {r["id"]: r for r in records if r["kind"] == "download-end"}
         self.runs: dict[str, list[tuple[dict, dict | None]]] = {}
         for r in records:
@@ -156,17 +156,19 @@ class _Farm:
 
     # ------------------------------------------------------------ what was planned
     def plan(self, day: str) -> dict:
-        """The daily tasks of the farm on a day: the last ones noted up to its end."""
+        """The daily tasks of the farm on a day, by batch: the last ones noted up to its end."""
         found = next((p for p in reversed(self.plans) if p["at"][:10] <= day), None)
         if found is None:
             return {"tasks": [], "monitor": False}
-        return {"tasks": [t for t in found["tasks"] if t["farm"] == self.farm], "monitor": found["monitor"]}
+        return {"tasks": [t for t in runlog.by_batch(found["tasks"]) if t["farm"] == self.farm],
+                "monitor": found["monitor"]}
 
     def planned(self, task: dict, day: str) -> bool:
         """Whether the task was there at its time of the day: one added at noon runs from tomorrow on."""
         moment = f"{day}T{task['time'].zfill(5)}:59"
         before = next((p for p in reversed(self.plans) if p["at"] <= moment), None)
-        return bool(before) and any(t["name"] == task["name"] for t in before["tasks"])
+        return bool(before) and any(
+            (t["task"], t["name"]) == (task["task"], task["name"]) for t in runlog.by_batch(before["tasks"]))
 
     def due(self, task: dict, day: str) -> bool:
         if day < self.today:
@@ -178,21 +180,24 @@ class _Farm:
         return self.now >= dt.datetime.combine(self.now.date(), dt.time(hour, minute)) + DUE
 
     def batch_of(self, run: dict, unit: tuple[str, str, str], tasks: list[dict]) -> str:
-        if run.get("task"):
-            return run["task"]
         site, station, _ = unit
-        return next((t["name"] for t in tasks if station in t["sites"].get(site, [])), "手动")
+        here = [t for t in tasks if station in t["sites"].get(site, [])]
+        if run.get("task"):
+            return next((t["name"] for t in here if t["task"] == run["task"]), run["task"])
+        return next((t["name"] for t in here), "手动")
 
     # ------------------------------------------------------------ downloads
     def download(self, day: str, only: str) -> tuple[Day, list[Row], set[str], bool]:
         """The day, its rows, the batches that did not finish, and whether something is still to come."""
         out, plan = Day(day), self.plan(day)
         units: dict[tuple, tuple[str, str, str]] = {}          # unit -> (state, reason, batch)
-        waiting, retry, ran = False, "", set()
+        waiting, retry = False, ""
+        ran: dict[str, set[tuple[str, str]]] = {}             # task -> its (site, station)
         for run, end in self.runs.get(day, []):
             began = dt.datetime.fromisoformat(run["at"])
             if run.get("task"):
-                ran.add(run["task"])
+                ran.setdefault(run["task"], set()).update(
+                    (site, station) for site, stations in run["sites"].items() for station in stations)
             if end is None and self.now - began < RUNNING:
                 waiting = True
                 continue
@@ -212,8 +217,10 @@ class _Farm:
         before = (dt.date.fromisoformat(day) - dt.timedelta(days=1)).isoformat()
         expected = set()
         for task in plan["tasks"]:
-            if task["name"] in ran:
-                expected.add(task["name"])
+            if task["task"] in ran:       # a batch that was added after the run is not missed that day
+                own = {(site, station) for site, stations in task["sites"].items() for station in stations}
+                if task["name"] == task["task"] or own & ran[task["task"]]:
+                    expected.add(task["name"])
                 continue
             if not self.planned(task, day):
                 continue
@@ -377,30 +384,33 @@ class _Farm:
             for name in per_batch:
                 if not only or name == only:
                     per_batch[name].append(self.download(date, name)[:2])
-        return Result(self.farm, only, days, rows, [self.batch(t, per_batch[t["name"]]) for t in self.current
-                                                    if per_batch[t["name"]]])
+        return Result(self.farm, only, days, rows, [self.batch(name, found) for name, found in per_batch.items() if found])
 
-    def batch(self, task: dict, days: list[tuple[Day, list[Row]]]) -> Batch:
+    def batch(self, name: str, days: list[tuple[Day, list[Row]]]) -> Batch:
         states = [d.download for d, _ in days]
         failed: dict[str, int] = {}
         last = ""
         for day, rows in days:
-            hit = {u for r, u in self.failed_units(day.day, task["name"])}
+            hit = {u for r, u in self.failed_units(day.day, name)}
             for station in hit:
                 failed[station] = failed.get(station, 0) + 1
             last = day.day if hit else last
         worst = sorted(failed.items(), key=lambda kv: (-kv[1], kv[0]))
-        return Batch(task["name"], "、".join(task["sites"]), {s: states.count(s) for s in STATES}, last,
+        sites = dict.fromkeys(site for t in self.current if t["name"] == name for site in t["sites"])
+        return Batch(name, "、".join(sites), {s: states.count(s) for s in STATES}, last,
                      join((f"{station}（{n} 天）" for station, n in worst), 4))
 
     def failed_units(self, day: str, name: str):
-        """(run, station) that failed on a day, whether it was fetched later or not."""
+        """(run, station) of a batch that failed on a day, whether it was fetched later or not."""
+        tasks = self.plan(day)["tasks"]
         for run, end in self.runs.get(day, []):
-            if run.get("task") != name or end is None:
+            if not run.get("task") or end is None:
                 continue
             for key, (state, _) in end["files"].items():
                 if state == "fail" and key.count("|") == 2:
                     site, station, data = key.split("|")
+                    if self.batch_of(run, (site, station, data), tasks) != name:
+                        continue
                     file = self.files.filled((site, station, data))
                     if not (file and file[0] <= day):
                         yield run["id"], station

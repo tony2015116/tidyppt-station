@@ -16,11 +16,13 @@ TODAY = dt.date.today()
 DAY = (TODAY - dt.timedelta(days=1)).isoformat()
 data = HOME / "测定站数据"
 task = {"browser": "edge", "download_path": ""}
-SCHEDULES = [farmtask.make_entry("一场全场", "07:30", "一场", [{"profile": "一场", "locations": "batch1"}, {"profile": "一场-西区", "locations": "batch2"}], "edge"),
+SCHEDULES = [farmtask.make_entry("一场全场", "07:30", "一场", [{"profile": "一场", "batch": "batch1", "locations": "一区一栋"}, {"profile": "一场", "batch": "batch2", "locations": "一区二栋"},
+                                                         {"profile": "一场-西区", "batch": "batch2", "locations": "二区三栋"}], "edge"),
              {**task, "name": "二场", "time": "08:00", "profile": "二场", "locations": "501-520", "paused": (TODAY - dt.timedelta(days=2)).isoformat()}]
 GROUPS = {"batch1": "101,102,103 205-207", "batch2": "301-306"}
-if mode in ("monitor", "starts", "stats"):     # a task for each batch
+if mode in ("farm", "tasks", "monitor", "starts", "stats"):     # the batches are not the groups
     GROUPS = {"一区一栋": "101-103", "一区二栋": "201-212", "二区三栋": "301-306"}
+if mode in ("monitor", "stats"):     # a task for each batch
     SCHEDULES = [farmtask.make_entry("batch1", "07:30", "一场", [{"profile": "一场", "locations": "一区一栋 一区二栋"}], "edge"),
                  farmtask.make_entry("batch2", "07:40", "一场", [{"profile": "一场-西区", "locations": "二区三栋"}], "edge")]
 Config(profiles=[Profile(name="一场", url="http://192.168.1.10", username="admin"),
@@ -30,6 +32,8 @@ Config(profiles=[Profile(name="一场", url="http://192.168.1.10", username="adm
        locations="batch1", download_path=str(data), headless=True, schedules=SCHEDULES if mode != "farm" else [],
        alert_schedules=[{"name": "系统关注-一场", "minutes": 10, "profile": "一场", "browser": "edge"}]).save()
 STARTS = {"batch1": TODAY - dt.timedelta(days=36), "batch2": TODAY - dt.timedelta(days=11)}
+if mode == "starts":
+    STARTS = {f"一场全场/{batch}": day for batch, day in STARTS.items()}
 if mode == "monitor":     # the sample data are from 2024
     STARTS = {"batch1": dt.date(2024, 5, 21), "batch2": dt.date(2024, 5, 24)}
 settings.save({**settings.load(), "farms": {"一场-西区": "一场"},
@@ -149,9 +153,12 @@ def ready(app):
             dialog = app.add_schedule(); dialog.button.configure(state="normal"); window = dialog.window
         elif mode == "farm":
             app.schedule_scope.set("farm")
-            dialog = app.make_schedule(); dialog.rows.rows[1]["var"].set("batch2"); window = dialog.win
+            dialog = app.make_schedule(); rows = dialog.rows; rows.add(rows.sites[0])
+            for row, batch, group in zip(rows.rows, ("batch1", "batch2", "batch2"), GROUPS):
+                row["var"].set(group); row["batch"].set(batch)
+            window = dialog.win
         elif mode == "update":
-            gui.update.latest = lambda: gui.update.Release("0.3.4", "file:///x", 1_000_000)
+            gui.update.latest = lambda: gui.update.Release("0.3.5", "file:///x", 1_000_000)
             window = gui.UpdateDialog(app).window
         elif mode == "starts":
             app.tabs.select(gui.MONITOR)

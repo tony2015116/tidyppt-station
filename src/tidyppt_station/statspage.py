@@ -200,7 +200,8 @@ class StatsPage:
         farm = self.farm.get() or app.site_farm()
         self.farm.set(farm)
         self.farm_box.configure(values=app.farm_names())
-        names = [t["name"] for t in runlog.tasks_now(app.config, app.station) if t["farm"] == farm]
+        names = list(dict.fromkeys(t["name"] for t in runlog.by_batch(runlog.tasks_now(app.config, app.station))
+                                   if t["farm"] == farm))
         self.batch_box.configure(values=[ALL, *names])
         if self.batch.get() not in names:
             self.batch.set(ALL)

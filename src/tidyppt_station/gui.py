@@ -786,19 +786,32 @@ class StationApp(sdd_gui.App):
                             else "整个场（依次下载场里的每个站点）")
 
     def scope_name(self):
-        """The task's default name: 一场全场 for the whole farm, else the first station or group."""
-        if self.schedule_scope.get() == "farm":
-            self.v["schedule_name"].set(f"{self.site_farm()}全场")
-        else:
-            self.v["schedule_name"].set(self.v["locations"].get().strip().split(" ")[0])
+        """The task's default name: 一场全场 for the whole farm, else the first station or group.
+        Not the name of a task for something else, which the new one would replace."""
+        from . import farmtask
 
-    def make_schedule(self):
-        if self.schedule_scope.get() != "farm":
-            return super().make_schedule()
+        site, typed = self.v["profile"].get().strip(), self.v["locations"].get().strip()
+        if self.schedule_scope.get() == "farm":
+            name = f"{self.site_farm()}全场"
+            same = farmtask.is_farm_task(self.config.schedule(name))
+        else:
+            name = farmtask.first_of(typed)
+            task = self.config.schedule(name) or {}
+            same = (task.get("profile"), task.get("locations")) == (site, typed) and not farmtask.is_farm_task(task)
+        self.default_name = name if same or not name else farmtask.free_name(self.config, name, site)
+        self.v["schedule_name"].set(self.default_name)
+
+    def make_schedule(self, parent=None):
+        """The parent of the questions is the window 添加定时, when that is open."""
         from tkinter import messagebox
 
         from . import farmtask
 
+        if self.schedule_scope.get() != "farm":
+            name = self.v["schedule_name"].get().strip() or self.v["locations"].get().strip()
+            if farmtask.may_use(self.config, name, parent or self.root):
+                super().make_schedule()
+            return
         site = self.v["profile"].get().strip()
         if not site or self.config.profile(site) is None:
             messagebox.showwarning("没有设置定时", "请先保存站点。", parent=self.root)
@@ -1114,6 +1127,8 @@ class AddSchedule:
                                  state="normal" if os.name == "nt" else "disabled")
         self.button.pack(side="right", padx=8)
         self.trace = app.schedule_scope.trace_add("write", lambda *_: self.label())
+        self.traces = [(v[name], v[name].trace_add("write", lambda *_: self.rename())) for name in ("profile", "locations")]
+        app.scope_name()             # not the name of the task that was added last
         win.bind("<Destroy>", self.closed)
         self.label()
 
@@ -1124,10 +1139,17 @@ class AddSchedule:
     def closed(self, event):
         if event.widget is self.window:
             self.app.schedule_scope.trace_remove("write", self.trace)
+            for var, trace in self.traces:
+                var.trace_remove("write", trace)
+
+    def rename(self):
+        """Another site or other stations are chosen behind this window: a name that was not typed follows."""
+        if self.app.v["schedule_name"].get().strip() == self.app.default_name:
+            self.app.scope_name()
 
     def add(self):
         before = self.app.config.schedules
-        dialog = self.app.make_schedule()
+        dialog = self.app.make_schedule(self.window)
         if dialog or self.app.config.schedules is not before:   # a new list: the task was added
             self.window.destroy()
 
