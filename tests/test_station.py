@@ -146,7 +146,7 @@ def test_run_downloads_then_monitors_the_farm(appdata, monkeypatch):
     seen = {}
     monkeypatch.setattr(sdd_cli, "main", lambda argv: seen.setdefault("argv", argv) and 0)
     monkeypatch.setattr(settings, "monitor_farm",
-                        lambda root, farm, sites, s, log: seen.update(farm=farm, root=root) or {"report": "r"})
+                        lambda root, farm, sites, s, log, groups=None: seen.update(farm=farm, root=root) or {"report": "r"})
     assert cli.main(["run", "--profile", "西区", "--log", "t"]) == 0
     assert seen["argv"] == ["run", "--profile", "西区", "--log", "t"]
     assert seen["farm"] == "一场" and seen["root"] == str(appdata / "data")
@@ -295,7 +295,7 @@ def test_scheduled_run_monitors_after_the_last_task_of_the_farm(appdata, monkeyp
     monitored = []
     monkeypatch.setattr(sdd_cli, "main", lambda argv: 0)
     monkeypatch.setattr(settings, "monitor_farm",
-                        lambda root, farm, sites, s, log: monitored.append(farm) or {"report": "r"})
+                        lambda root, farm, sites, s, log, groups=None: monitored.append(farm) or {"report": "r"})
     assert cli.main(["run", "--profile", "一区", "--log", "一区"]) == 0
     assert monitored == []
     log = (appdata / "appdata" / "tidyppt-station" / "logs" / "一区.log").read_text(encoding="utf-8")
@@ -340,7 +340,7 @@ def test_farm_task_downloads_each_site_then_monitors(appdata, monkeypatch):
 
     monkeypatch.setattr(downloader, "run_download", fake_download)
     monkeypatch.setattr(settings, "monitor_farm",
-                        lambda root, farm, sites, s, log: monitored.append(farm) or {"report": "r"})
+                        lambda root, farm, sites, s, log, groups=None: monitored.append(farm) or {"report": "r"})
     code = cli.main(["run", "--days-ago", "1", "--log", "全场", "--farm-task", "全场"])
     assert code == 1                                     # one file failed
     root = appdata / "data" / "一场" / "原始数据"
@@ -531,3 +531,84 @@ def test_window_icon(appdata):
     out = {}
     gui.run_gui(autoclose_ms=100, on_ready=lambda app: out.update(icon=gui.set_icon(app.root)))
     assert out["icon"]
+
+
+def test_batch_start_dates():
+    from tidyppt_station import batches
+
+    assert [batches.parse_day(t) for t in ("2026-12-01", " 2026/12/1 ", "20261201", "")] == ["2026-12-01"] * 3 + [""]
+    for bad in ("12-01", "2026-13-01", "20260230"):
+        with pytest.raises(ValueError):
+            batches.parse_day(bad)
+    s = {}
+    batches.set_farm("一场", {"b1": "2026-12-01", "b2": "2026-12-20", "b3": ""}, s)
+    batches.set_farm("二场", {"b1": "2026-11-01"}, s)
+    groups = {"b1": "101-102", "b2": "102,103"}
+    assert batches.station_starts("一场", groups, s) == (
+        {"101": ["2026-12-01"], "102": ["2026-12-01", "2026-12-20"], "103": ["2026-12-20"]}, [])
+    assert batches.station_starts("三场", groups, s) == ({}, [])
+    assert batches.rename_group("b1", "b9", s) and not batches.rename_group("b1", "b8", s)
+    assert batches.of_farm("一场", s) == {"b9": "2026-12-01", "b2": "2026-12-20"}
+    starts, problems = batches.station_starts("二场", groups, s)
+    assert starts == {} and "b9" in problems[0]
+    assert batches.rename_group("b9", None, s) and "二场" not in s["batch_starts"]
+
+
+def test_scheduled_monitor_uses_the_batch_start_dates(appdata):
+    from tidypptsdd.config import Config, Profile
+    from tidypptsdm.datasets import write_example
+
+    from tidyppt_station import cli, settings
+
+    settings.use_own_folder()
+    write_example(appdata / "data" / "一场" / "原始数据" / "NonEmptyCSVs" / "1", "nedap")
+    Config(profiles=[Profile(name="一场")], active_profile="一场", download_path=str(appdata / "data"),
+           groups={"b1": "101"}).save()
+    settings.save({**settings.load(), "batch_starts": {"一场": {"b1": "2024-05-23"}}})
+    assert cli.main(["monitor", "--farm", "一场", "--log", "t"]) == 0
+    log = (appdata / "appdata" / "tidyppt-station" / "logs" / "t.log").read_text(encoding="utf-8")
+    assert "其中 1 台从开始测定日期算起" in log
+    page = next((appdata / "data" / "一场" / "监控结果").glob("*/index.html")).read_text(encoding="utf-8")
+    assert "2024-05-23 开始测定" in page
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_batch_start_dates_in_the_window(appdata, monkeypatch):
+    from tkinter import messagebox
+
+    from tidypptsdd.config import Config, Profile
+    from tidypptsdm.datasets import write_example
+
+    from tidyppt_station import gui, settings
+
+    settings.use_own_folder()
+    write_example(appdata / "data" / "一场" / "原始数据" / "NonEmptyCSVs" / "101", "nedap")
+    Config(profiles=[Profile(name="一场", url="http://a", username="a")], active_profile="一场",
+           download_path=str(appdata / "data"), groups={"a9": "901", "b1": "101"}).save()
+    warned, out = [], {}
+    monkeypatch.setattr(messagebox, "showwarning", lambda title, text, **k: warned.append(text))
+
+    def ready(app):
+        dialog = app.monitor.edit_starts()
+        out["rows"] = list(dialog.vars)              # the group with data in this farm first
+        dialog.vars["b1"].set("5月23日")
+        dialog.save()
+        dialog.vars["b1"].set("2024/5/23")
+        dialog.save()
+        out["closed"] = not dialog.win.winfo_exists()
+        out["text"] = app.monitor.starts_text.get()
+        groups = app.manage_groups()
+        groups.select("b1")
+        groups.name.set("b2")
+        groups.save()
+        groups.win.destroy()
+        out["renamed"] = settings.load()["batch_starts"]
+        app.monitor._work(app.monitor._settings())   # run() does this in the background
+        out["log"] = "\n".join(str(line) for line in app.monitor.q.queue)
+
+    gui.run_gui(autoclose_ms=200, on_ready=ready)
+    assert out["rows"] == ["b1", "a9"]
+    assert len(warned) == 1 and "b1" in warned[0]
+    assert out["closed"] and out["text"] == "b1 2024-05-23"
+    assert out["renamed"] == {"一场": {"b2": "2024-05-23"}}
+    assert "其中 1 台从开始测定日期算起" in out["log"]
