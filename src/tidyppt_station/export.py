@@ -48,6 +48,7 @@ class ExportDialog:
         self.start, self.end, self.stations = tk.StringVar(), tk.StringVar(), tk.StringVar()
         self.visits, self.days = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
         self.split = tk.BooleanVar(value=False)
+        self.tags = tk.StringVar(value="first")
         self.chosen = {b.name: tk.BooleanVar(value=True) for b in self.batches}
         if others:
             self.chosen[""] = tk.BooleanVar(value=True)
@@ -108,15 +109,23 @@ class ExportDialog:
         check(what, "访问明细", "一次访问一行，R 包 tidypptsda 可以直接读", self.visits)
         check(what, "每头猪每天", "一头猪一天一行，中文列名，用 Excel 看", self.days)
         field(4, "导出内容", what)
+        tags = ttk.Frame(body)
+        for value, text, hint in (("first", "最初的耳标号", "和现场档案一致；补打过耳标的猪另有一列写现在的号"),
+                                  ("now", "现在的耳标号", "和监控报告一致；另有一列写最初的号")):
+            row = ttk.Frame(tags)
+            row.pack(anchor="w", fill="x")
+            ttk.Radiobutton(row, text=text, value=value, variable=self.tags).pack(side="left")
+            ttk.Label(row, text=hint, style="Muted.TLabel").pack(side="left", padx=(8, 0))
+        field(5, "耳标号用", tags)
         if self.batches:
             apart = ttk.Frame(body)
             check(apart, "每个批次单独一份", "不勾 = 所选批次合并在一起", self.split)
-            field(5, "分开存", apart)
+            field(6, "分开存", apart)
         folder = settings.results_folder(app.data_root(), farm) / "合并数据"
         self.folder = ttk.Label(body, text=str(folder), wraplength=460, justify="left")
-        field(6, "保存到", self.folder)
+        field(7, "保存到", self.folder)
         buttons = ttk.Frame(body)
-        buttons.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        buttons.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(14, 0))
         ttk.Button(buttons, text="取消", command=win.destroy).pack(side="right")
         ttk.Button(buttons, text="导出", style="Accent.TButton", command=self.export).pack(side="right", padx=8)
 
@@ -136,7 +145,8 @@ class ExportDialog:
         return {"start": start, "end": end, "batches": self.batches,
                 "only": None if len(chosen) == len(self.chosen) else chosen,
                 "stations": parse_locations(typed, self.app.config.groups) if typed else None,
-                "visits": self.visits.get(), "days": self.days.get(), "split": self.split.get()}
+                "visits": self.visits.get(), "days": self.days.get(), "split": self.split.get(),
+                "tags": self.tags.get()}
 
     def export(self):
         from tkinter import messagebox

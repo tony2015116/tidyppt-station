@@ -203,10 +203,11 @@
     <div>
       <ul>
         <li><b>日期</b>留空 = 从开始测定到最后一个完整的一天。批次的开始测定日期之前的数据不导出。</li>
-        <li><b>访问明细</b>：一次访问一行，用测定站原来的英文列名和单位，R 包 <a href="https://github.com/tony2015116/tidypptsda">tidypptsda</a> 可以直接读。最后的 <code>batch</code>（批次）、<code>responder_raw</code>（当时的耳标号）、<code>note</code>（没读到耳标、可能误读、体重异常）三列给人看，R 包不读。</li>
+        <li><b>访问明细</b>：一次访问一行，用测定站原来的英文列名和单位，R 包 <a href="https://github.com/tony2015116/tidypptsda">tidypptsda</a> 可以直接读。最后的 <code>batch</code>（批次）、<code>responder_now</code>（现在的耳标号）、<code>responder_raw</code>（当时读到的耳标号）、<code>note</code>（没读到耳标、可能误读、体重异常）几列给人看，R 包不读。</li>
         <li><b>每头猪每天</b>：一头猪一天一行，中文列名，用 Excel 看。采食量是记录的原值，没有校正；算料重比请用 tidypptsda 的结果。没有来过的日子没有行。</li>
+        <li><b>耳标号用</b>：登记过<a href="results.html#retag">换耳标</a>的猪合并成一头。默认写最初的耳标号，和现场档案一致；也可以选现在的耳标号，和监控报告一致。另一个号另有一列。捡回的旧耳标又打到别的猪身上时，后来的那头写成“旧号-2”，运行信息里会提示。</li>
         <li><b>每个批次单独一份</b>：不同批次重复用过同一个耳标号时要勾上，否则会算成同一头猪。</li>
-        <li>去掉了重复记录，体重 0 改成空白；登记过换耳标的猪用现在的耳标号。没读到耳标和体重异常的访问都保留。</li>
+        <li>去掉了重复记录，体重 0 改成空白。没读到耳标和体重异常的访问都保留。</li>
       </ul>
       <p>每次导出按日期范围各放一个文件夹，在监控结果的 <code>合并数据</code> 里。运行信息里有在 R 里读取的一行代码，可以直接复制：</p>
       <pre>library(tidypptsda)

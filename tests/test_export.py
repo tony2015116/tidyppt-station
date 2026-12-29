@@ -104,10 +104,12 @@ def test_every_station_when_nothing_is_changed(farm):
         dialog.stations.set("一区 201")
         dialog.chosen["batch2"].set(False)
         dialog.split.set(True)
+        dialog.tags.set("now")
         out["some"] = dialog.options()
 
     gui.run_gui(autoclose_ms=100, on_ready=ready)
     assert out["all"]["only"] is None and out["all"]["stations"] is None and not out["all"]["split"]
+    assert (out["all"]["tags"], out["some"]["tags"]) == ("first", "now")
     assert [(b.name, b.stations, b.start) for b in out["all"]["batches"]] == [
         ("batch1", ["101"], "2024-03-01"), ("batch2", ["102"], "")]
     assert out["some"]["only"] == ["batch1", ""] and out["some"]["stations"] == ["101", "201"] and out["some"]["split"]

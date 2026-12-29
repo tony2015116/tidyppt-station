@@ -16,7 +16,7 @@ dependencies = [
   "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@a92a88593a59c7107cdbcc563f94ace1651460ec",
   # 数据监控: tidypptsdm 1.5.0 (导出合并数据; tables in Chinese; pigs that change stations or ear tags; the browser draws the charts).
   # Move to "tidypptsdm>=1.5.0" once that release is on PyPI.
-  "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@0ff60028cd26e64ebac6c15c683a0ee907ce14c9",
+  "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@7a94a5c7e12620de1bb1e1062a2dafcfaab0648b",
 ]
 
 [project.optional-dependencies]
