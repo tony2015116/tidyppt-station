@@ -1,5 +1,5 @@
 """The pictures of the window in docs/img, with sample data and a real monitor run
-(Linux: for m in alerts download monitor stats settings schedule farm tasks groups starts update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+(Linux: for m in alerts download monitor stats settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
 import datetime as dt, os, shutil, subprocess, sys, webbrowser
 from pathlib import Path
 mode = sys.argv[1]
@@ -20,9 +20,9 @@ SCHEDULES = [farmtask.make_entry("一场全场", "07:30", "一场", [{"profile":
                                                          {"profile": "一场-西区", "batch": "batch2", "locations": "二区三栋"}], "edge"),
              {**task, "name": "二场", "time": "08:00", "profile": "二场", "locations": "501-520", "paused": (TODAY - dt.timedelta(days=2)).isoformat()}]
 GROUPS = {"batch1": "101,102,103 205-207", "batch2": "301-306"}
-if mode in ("farm", "tasks", "monitor", "starts", "stats"):     # the batches are not the groups
+if mode in ("farm", "tasks", "monitor", "starts", "stats", "export"):     # the batches are not the groups
     GROUPS = {"一区一栋": "101-103", "一区二栋": "201-212", "二区三栋": "301-306"}
-if mode in ("monitor", "stats"):     # a task for each batch
+if mode in ("monitor", "stats", "export"):     # a task for each batch
     SCHEDULES = [farmtask.make_entry("batch1", "07:30", "一场", [{"profile": "一场", "locations": "一区一栋 一区二栋"}], "edge"),
                  farmtask.make_entry("batch2", "07:40", "一场", [{"profile": "一场-西区", "locations": "二区三栋"}], "edge")]
 Config(profiles=[Profile(name="一场", url="http://192.168.1.10", username="admin"),
@@ -34,12 +34,12 @@ Config(profiles=[Profile(name="一场", url="http://192.168.1.10", username="adm
 STARTS = {"batch1": TODAY - dt.timedelta(days=36), "batch2": TODAY - dt.timedelta(days=11)}
 if mode == "starts":
     STARTS = {f"一场全场/{batch}": day for batch, day in STARTS.items()}
-if mode == "monitor":     # the sample data are from 2024
+if mode in ("monitor", "export"):     # the sample data are from 2024
     STARTS = {"batch1": dt.date(2024, 5, 21), "batch2": dt.date(2024, 5, 24)}
 settings.save({**settings.load(), "farms": {"一场-西区": "一场"},
                "batch_starts": {name: day.isoformat() for name, day in STARTS.items()}})
 from tidypptsdm.datasets import write_example
-write_example(data / "一场" / "原始数据" / "NonEmptyCSVs" / "1", "nedap")
+write_example(data / "一场" / "原始数据" / "NonEmptyCSVs" / "101", "nedap")
 OUT = Path("docs/img")
 NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts"}
 
@@ -163,6 +163,9 @@ def ready(app):
         elif mode == "starts":
             app.tabs.select(gui.MONITOR)
             window = app.monitor.edit_starts().win
+        elif mode == "export":
+            app.tabs.select(gui.MONITOR)
+            dialog = app.monitor.export_data(); dialog.folder.configure(text="D:/测定站数据/一场/监控结果/合并数据"); window = dialog.win
         elif mode == "groups":
             window = app.manage_groups().win
         else:

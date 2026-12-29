@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.5</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.6</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -122,6 +122,7 @@
         <li><b>站号位数</b>（默认 2）：测定站编号末尾几位是栏里的站号，前面是栋号。<code>201</code> 是 2 栋 1 号，<code>1201</code> 是 12 栋 1 号；编号规则不同时在这里改。</li>
         <li><b>离场猪名单…</b>：死亡、淘汰或转出的猪写进名单后不再报警。</li>
         <li><b>换耳标登记…</b>：掉了耳标、补打新耳标的猪，每补打一次写一行，新旧耳标号按一头猪算。见<a href="results.html#retag">换耳标登记</a>。</li>
+        <li><b>导出合并数据…</b>：把全场各测定站、各天的数据合并成 CSV，给 R 包 tidypptsda 或 Excel 用。见<a href="#export">导出合并数据</a>。</li>
         <li>完成后“打开报告”看 <code>index.html</code>，“打开结果文件夹”找 <code>monitor.xlsx</code>。</li>
         <li><b>截止日期</b>留空 = 数据的最后一天；回看历史时填一个日期，如 <code>2025-01-10</code>。</li>
         <li><b>开始测定日期</b>：点“按批次设置…”，给每个批次填开始测定的日期，批次来自定时下载任务：一个任务就是一批，用任务的名称；按场定时里每行一批；之前的数据不监控。这样监控天数可以设得长一些，刚开始的批次前面也不会空很多天。留空 = 按监控天数全部监控；还没到日期的批次先不监控；定时下载后的自动监控同样生效。</li>
@@ -189,9 +190,32 @@
       ├─ 2026-12-16\
       │    index.html                <span class="c">← 报告</span>
       │    monitor.xlsx              <span class="c">← 表格</span>
+      ├─ 合并数据\                  <span class="c">← 导出的 CSV</span>
       ├─ 离场猪.txt
       ├─ 换耳标.txt
       └─ .cache\                    <span class="c">← 读过的数据，可随时删除</span></pre>
+</div></section>
+
+<section id="export"><div class="wrap">
+  <h2>导出合并数据</h2>
+  <p class="intro">在数据监控页签点“导出合并数据…”，把一个场各测定站、各天的数据合并成两个 CSV。不受“监控天数”限制，原始数据不改动。</p>
+  <div class="two">
+    <div>
+      <ul>
+        <li><b>日期</b>留空 = 从开始测定到最后一个完整的一天。批次的开始测定日期之前的数据不导出。</li>
+        <li><b>访问明细</b>：一次访问一行，用测定站原来的英文列名和单位，R 包 <a href="https://github.com/tony2015116/tidypptsda">tidypptsda</a> 可以直接读。最后的 <code>batch</code>（批次）、<code>responder_now</code>（现在的耳标号）、<code>responder_raw</code>（当时读到的耳标号）、<code>note</code>（没读到耳标、可能误读、体重异常）几列给人看，R 包不读。</li>
+        <li><b>每头猪每天</b>：一头猪一天一行，中文列名，用 Excel 看。采食量是记录的原值，没有校正；算料重比请用 tidypptsda 的结果。没有来过的日子没有行。</li>
+        <li><b>耳标号用</b>：登记过<a href="results.html#retag">换耳标</a>的猪合并成一头。默认写最初的耳标号，和现场档案一致；也可以选现在的耳标号，和监控报告一致。另一个号另有一列。捡回的旧耳标又打到别的猪身上时，后来的那头写成“旧号-2”，运行信息里会提示。</li>
+        <li><b>每个批次单独一份</b>：不同批次重复用过同一个耳标号时要勾上，否则会算成同一头猪。</li>
+        <li>去掉了重复记录，体重 0 改成空白。没读到耳标和体重异常的访问都保留。</li>
+      </ul>
+      <p>每次导出按日期范围各放一个文件夹，在监控结果的 <code>合并数据</code> 里。运行信息里有在 R 里读取的一行代码，可以直接复制：</p>
+      <pre>library(tidypptsda)
+raw &lt;- read_station("D:/测定站数据/一场/监控结果/合并数据/一场_2024-02-20至2024-05-24/访问明细")
+res &lt;- run_pipeline(raw)</pre>
+    </div>
+    <figure><img class="shot" src="img/export.png" alt="导出合并数据窗口：日期、批次、测定站和导出内容" loading="lazy"><figcaption>导出合并数据：选日期、批次和测定站</figcaption></figure>
+  </div>
 </div></section>
 
 <section id="auto-monitor"><div class="wrap">
@@ -314,7 +338,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.5 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.6 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 
