@@ -60,9 +60,9 @@
 └─ tidypptsdm.log
 
 <span class="c">选 CSV 时，monitor.xlsx 换成：</span>
-monitor_alerts.csv    monitor_stations.csv
-monitor_houses.csv    monitor_pigs.csv
-monitor_pig_days.csv  monitor_hours.csv</pre>
+monitor_警报.csv    monitor_测定站.csv
+monitor_各栋.csv    monitor_猪汇总.csv
+monitor_每头猪每天.csv  monitor_分小时.csv</pre>
 </div></section>
 
 <section id="daily" class="alt"><div class="wrap">
@@ -201,7 +201,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
     </tbody>
   </table>
   <div class="note">一台站全天没有访问或中途停止记录时，站上的猪不会逐头报“没有访问”，只报一条测定站警报；猪表里这些猪的状态是“站停止记录”。离场名单上的猪不报警。</div>
-  <p>Excel 的 <code>Alerts</code> 工作表就是这张警报清单，列为：级别、新/持续、测定站、猪（测定站级警报为空）、情况、说明。</p>
+  <p>Excel 的“警报”工作表就是这张警报清单，列为：级别、新/持续、测定站、猪（测定站级警报为空）、情况、说明。</p>
 </div></section>
 
 <section id="station" class="alt"><div class="wrap">
@@ -310,27 +310,27 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
   <table>
     <thead><tr><th>工作表</th><th>类型</th><th>内容</th><th>色阶</th></tr></thead>
     <tbody>
-      <tr><td>Alerts</td><td>长表</td><td>警报清单（中文列名：级别、新/持续、测定站、猪、情况、说明）</td><td></td></tr>
-      <tr><td>Stations</td><td>长表</td><td>每台测定站每天一行，列见<a href="#columns">下文</a></td><td></td></tr>
-      <tr><td>Visits</td><td>宽表</td><td>每站每天访问次数，末列 total 合计</td><td>低为红</td></tr>
-      <tr><td>Unidentified pct</td><td>宽表</td><td>每站每天未识别 %，末列 mean 平均</td><td>高为红</td></tr>
-      <tr><td>Feed kg</td><td>宽表</td><td>每站每天采食量，total 合计</td><td>低为红</td></tr>
-      <tr><td>Feed per pig kg</td><td>宽表</td><td>每站每天头均采食，mean 平均</td><td>低为红</td></tr>
-      <tr><td>Occupation h</td><td>宽表</td><td>每站每天占用小时，total 合计</td><td>低为红</td></tr>
-      <tr><td>Weight outliers pct</td><td>宽表</td><td>每站每天体重异常 %，mean 平均</td><td>高为红</td></tr>
-      <tr><td>Houses</td><td>长表</td><td>每栋每天一行</td><td></td></tr>
-      <tr><td>House feed per pig kg</td><td>宽表</td><td>每栋每天头均采食</td><td>低为红</td></tr>
-      <tr><td>House weight kg</td><td>宽表</td><td>每栋每天平均体重</td><td>蓝色深浅</td></tr>
-      <tr><td>Pigs</td><td>长表</td><td>每头猪一行的汇总</td><td></td></tr>
-      <tr><td>Pig feed kg</td><td>宽表</td><td>每头猪每天采食量，total 合计</td><td>低为红</td></tr>
-      <tr><td>Pig days</td><td>长表</td><td>每头猪每天一行</td><td></td></tr>
-      <tr><td>Hours visits</td><td>宽表</td><td>最后一天每站每小时访问次数（列 00–23）</td><td>蓝色深浅</td></tr>
-      <tr><td>Hours feed kg</td><td>宽表</td><td>最后一天每站每小时采食量</td><td>蓝色深浅</td></tr>
+      <tr><td>警报</td><td>长表</td><td>警报清单（级别、新/持续、测定站、猪、情况、说明）</td><td></td></tr>
+      <tr><td>测定站</td><td>长表</td><td>每台测定站每天一行，列见<a href="#columns">下文</a></td><td></td></tr>
+      <tr><td>访问次数</td><td>宽表</td><td>每站每天访问次数，末列合计</td><td>低为红</td></tr>
+      <tr><td>未识别（%）</td><td>宽表</td><td>每站每天未识别 %，末列平均</td><td>高为红</td></tr>
+      <tr><td>采食（kg）</td><td>宽表</td><td>每站每天采食量，合计</td><td>低为红</td></tr>
+      <tr><td>头均采食（kg）</td><td>宽表</td><td>每站每天头均采食，平均</td><td>低为红</td></tr>
+      <tr><td>占用时间（小时）</td><td>宽表</td><td>每站每天占用小时，合计</td><td>低为红</td></tr>
+      <tr><td>体重异常（%）</td><td>宽表</td><td>每站每天体重异常 %，平均</td><td>高为红</td></tr>
+      <tr><td>各栋</td><td>长表</td><td>每栋每天一行</td><td></td></tr>
+      <tr><td>各栋头均采食（kg）</td><td>宽表</td><td>每栋每天头均采食</td><td>低为红</td></tr>
+      <tr><td>各栋体重（kg）</td><td>宽表</td><td>每栋每天平均体重</td><td>蓝色深浅</td></tr>
+      <tr><td>猪汇总</td><td>长表</td><td>每头猪一行的汇总</td><td></td></tr>
+      <tr><td>每头猪采食（kg）</td><td>宽表</td><td>每头猪每天采食量，合计</td><td>低为红</td></tr>
+      <tr><td>每头猪每天</td><td>长表</td><td>每头猪每天一行</td><td></td></tr>
+      <tr><td>分小时访问次数</td><td>宽表</td><td>最后一天每站每小时访问次数（列 00–23）</td><td>蓝色深浅</td></tr>
+      <tr><td>分小时采食（kg）</td><td>宽表</td><td>最后一天每站每小时采食量</td><td>蓝色深浅</td></tr>
     </tbody>
   </table>
   </div>
   <ul style="margin-top:16px">
-    <li>宽表的日期列写成 <code>05-18</code> 这样（月-日）；计数、kg 和时间的末列是 <code>total</code>，百分比和平均值的末列是 <code>mean</code>。</li>
+    <li>宽表的日期列写成 <code>05-18</code> 这样（月-日）；计数、kg 和时间的末列是“合计”，百分比和平均值的末列是“平均”。</li>
     <li>色阶是在<b>整张表</b>里比较：最红的格子是这张表里最低（或最高）的值，不一定就是异常，要结合警报看。</li>
     <li>没有访问的日子也有一行：计数为 0，其他列为空。停机的站、不来的猪不会从表里“消失”。</li>
     <li>首行和编号列已冻结，滚动时始终可见。</li>
@@ -339,55 +339,55 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 
 <section id="columns"><div class="wrap">
   <h2>长表每一列的含义</h2>
-  <p class="intro">列名的后缀就是单位：<code>_kg</code> 千克、<code>_h</code> 小时、<code>_min</code> 分钟、<code>pct_</code> 百分比、<code>n_</code> 计数。CSV 文件的列与这里相同。</p>
+  <p class="intro">列名括号里是单位。CSV 文件的列与这里相同。</p>
 
-  <h3>Stations（monitor_stations.csv）：每台测定站每天一行</h3>
+  <h3>测定站（monitor_测定站.csv）：每台测定站每天一行</h3>
   <table class="stack">
     <thead><tr><th>列</th><th>含义</th></tr></thead>
     <tbody>
-      <tr><td>location</td><td>测定站编号</td></tr>
-      <tr><td>date</td><td>日期</td></tr>
-      <tr><td>n_pigs</td><td>当天有识别访问的猪数</td></tr>
-      <tr><td>n_visits</td><td>全部访问次数（含未识别）</td></tr>
-      <tr><td>n_unidentified</td><td>没读到耳标的访问次数（耳标号为空或 0）</td></tr>
-      <tr><td>pct_unidentified</td><td>未识别访问的百分比</td></tr>
-      <tr><td>occupation_h</td><td>占用时间，小时</td></tr>
-      <tr><td>feed_kg</td><td>全部访问的采食量，kg</td></tr>
-      <tr><td>feed_per_pig_kg</td><td>识别访问的采食量 ÷ n_pigs</td></tr>
-      <tr><td>weight_kg</td><td>每头猪当天体重中位数（去掉异常值）的平均</td></tr>
-      <tr><td>pct_weight_outlier</td><td>体重异常值的百分比</td></tr>
+      <tr><td>测定站</td><td>测定站编号</td></tr>
+      <tr><td>日期</td><td>日期</td></tr>
+      <tr><td>猪数</td><td>当天有识别访问的猪数</td></tr>
+      <tr><td>访问次数</td><td>全部访问次数（含未识别）</td></tr>
+      <tr><td>未识别次数</td><td>没读到耳标的访问次数（耳标号为空或 0）</td></tr>
+      <tr><td>未识别（%）</td><td>未识别访问的百分比</td></tr>
+      <tr><td>占用时间（小时）</td><td>占用时间，小时</td></tr>
+      <tr><td>采食（kg）</td><td>全部访问的采食量，kg</td></tr>
+      <tr><td>头均采食（kg）</td><td>识别访问的采食量 ÷ 猪数</td></tr>
+      <tr><td>体重（kg）</td><td>每头猪当天体重中位数（去掉异常值）的平均</td></tr>
+      <tr><td>体重异常（%）</td><td>体重异常值的百分比</td></tr>
     </tbody>
   </table>
   <p>列出的测定站是窗口内或窗口前 14 天内有访问的站：刚停止记录的站会继续显示两周（并报警），早已撤走的不再列出。</p>
 
-  <h3>Houses（monitor_houses.csv）：每栋每天一行</h3>
-  <p><code>house</code>（测定站编号去掉最后“站号位数”位）、<code>date</code>、<code>n_stations</code>（栋里的测定站数）、<code>n_pigs</code>、<code>n_visits</code>、<code>feed_kg</code>、<code>feed_per_pig_kg</code>、<code>weight_kg</code>，含义同上。</p>
+  <h3>各栋（monitor_各栋.csv）：每栋每天一行</h3>
+  <p><b>栋</b>（测定站编号去掉最后“站号位数”位）、<b>日期</b>、<b>测定站数</b>（栋里的测定站数）、<b>猪数</b>、<b>访问次数</b>、<b>采食（kg）</b>、<b>头均采食（kg）</b>、<b>体重（kg）</b>，含义同上。</p>
 
-  <h3>Pigs（monitor_pigs.csv）：每头猪一行</h3>
+  <h3>猪汇总（monitor_猪汇总.csv）：每头猪一行</h3>
   <table class="stack">
     <thead><tr><th>列</th><th>含义</th></tr></thead>
     <tbody>
-      <tr><td>location</td><td>窗口内这头猪访问最多的测定站</td></tr>
-      <tr><td>responder</td><td>耳标号（按文本保存，开头的 0 不会丢）</td></tr>
-      <tr><td>days</td><td>窗口内的天数（从这头猪第一次出现或窗口开始算起）</td></tr>
-      <tr><td>no_visit_days</td><td>一次都没来的天数</td></tr>
-      <tr><td>low_feed_days</td><td>采食低于阈值的天数</td></tr>
-      <tr><td>mean_feed_kg</td><td>平均每天采食，没来的日子按 0 计，两个耳标之间没有耳标的日子不计入</td></tr>
-      <tr><td>last_feed_kg</td><td>最后一天采食</td></tr>
-      <tr><td>last_visits</td><td>最后一天访问次数</td></tr>
-      <tr><td>last_weight_kg</td><td>最后一次称到的体重</td></tr>
-      <tr><td>days_since_visit</td><td>距上次访问的天数，0 = 最后一天来过</td></tr>
-      <tr><td>status</td><td>最后一天的状态：<code>ok</code> 正常、<code>low_feed</code> 低采食、<code>no_visit</code> 没来</td></tr>
+      <tr><td>测定站</td><td>这头猪现在所在的测定站（最近有访问的那天去得最多的站）</td></tr>
+      <tr><td>猪</td><td>耳标号（按文本保存，开头的 0 不会丢）</td></tr>
+      <tr><td>天数</td><td>窗口内的天数（从这头猪第一次出现或窗口开始算起）</td></tr>
+      <tr><td>未访问天数</td><td>一次都没来的天数</td></tr>
+      <tr><td>低采食天数</td><td>采食低于阈值的天数</td></tr>
+      <tr><td>平均采食（kg/天）</td><td>平均每天采食，没来的日子按 0 计，两个耳标之间没有耳标的日子不计入</td></tr>
+      <tr><td>最后一天采食（kg）</td><td>最后一天采食</td></tr>
+      <tr><td>最后一天访问次数</td><td>最后一天访问次数</td></tr>
+      <tr><td>最后体重（kg）</td><td>最后一次称到的体重</td></tr>
+      <tr><td>距上次访问（天）</td><td>距上次访问的天数，0 = 最后一天来过</td></tr>
+      <tr><td>状态</td><td>最后一天的状态：正常、低采食、未访问、无耳标（两个耳标之间的日子）</td></tr>
     </tbody>
   </table>
 
-  <h3>Pig days（monitor_pig_days.csv）：每头猪每天一行</h3>
-  <p><code>location</code>、<code>responder</code>、<code>date</code>、<code>n_visits</code>、<code>feed_kg</code>、<code>occupation_min</code>（占用分钟）、<code>weight_kg</code>（当天体重中位数）、<code>status</code>（当天：<code>ok</code>、<code>low_feed</code> 或 <code>no_visit</code>）。</p>
+  <h3>每头猪每天（monitor_每头猪每天.csv）：每头猪每天一行</h3>
+  <p><b>测定站</b>、<b>猪</b>、<b>日期</b>、<b>访问次数</b>、<b>采食（kg）</b>、<b>占用时间（分钟）</b>、<b>体重（kg）</b>（当天体重中位数）、<b>状态</b>（当天：正常、低采食、未访问或无耳标）。</p>
 
-  <h3>monitor_hours.csv：最后一天每站每小时一行</h3>
-  <p><code>location</code>、<code>hour</code>（0–23，按进站时间）、<code>n_pigs</code>、<code>n_visits</code>、<code>occupation_min</code>、<code>feed_kg</code>。Excel 里这张表只以宽表 Hours visits、Hours feed kg 出现。</p>
+  <h3>monitor_分小时.csv：最后一天每站每小时一行</h3>
+  <p><b>测定站</b>、<b>日期</b>、<b>小时</b>（0–23，按进站时间）、<b>猪数</b>、<b>访问次数</b>、<b>占用时间（分钟）</b>、<b>采食（kg）</b>。Excel 里这张表只以宽表“分小时访问次数”和“分小时采食（kg）”出现。</p>
 
-  <div class="note">Excel 的 <code>Pigs</code>、<code>Pig days</code> 里的 <code>status</code> 只分 ok / low_feed / no_visit 三种；采食骤降、长期未访问、已离场是报告和 Alerts 表另外判断的。</div>
+  <div class="note">“猪汇总”和“每头猪每天”里的状态只分正常、低采食、未访问和无耳标；采食骤降、长期未访问、已离场是报告和“警报”表另外判断的。</div>
 </div></section>
 
 <section id="removed" class="alt"><div class="wrap two wide">
@@ -444,7 +444,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.4.0 · tidyppt-station 0.3.4</span>
+  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.4.1 · tidyppt-station 0.3.5</span>
   <span><a href="index.html">使用说明</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 </body>
