@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>监控结果解读 · tidyppt-station</title>
-<meta name="claude:search" content="tidyppt-station 数据监控结果的完整解读：结果文件夹里的每个文件，HTML 报告的总览、今日待办、测定站页面和四种图，九种警报的条件和处理办法，Excel 工作簿每个工作表和每一列的含义。配有报告截图，像一本用户手册的一章。">
+<meta name="claude:search" content="tidyppt-station 数据监控结果的完整解读：结果文件夹里的每个文件，HTML 报告的总览、今日待办、测定站页面和四种图，十二种警报的条件和处理办法，Excel 工作簿每个工作表和每一列的含义。配有报告截图，像一本用户手册的一章。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -28,7 +28,7 @@
     <p class="lede">数据监控每次生成一份 HTML 报告和一个 Excel 工作簿。这一页说明它们各写了什么、警报在什么条件下出现、看到异常该先查哪里。</p>
     <div class="btns">
       <a class="btn main" href="#daily">每天 3 步看结果</a>
-      <a class="btn" href="#alerts">九种警报</a>
+      <a class="btn" href="#alerts">十二种警报</a>
     </div>
     <div class="facts"><span>index.html 报告</span><span>monitor.xlsx 表格</span><span>离场猪.txt</span><span>tidypptsdm.log</span></div>
   </div>
@@ -43,6 +43,7 @@
       <dt>index.html</dt><dd>报告。双击用浏览器打开，第一页是总览，后面每台测定站一页。图也在这个文件里，可以单独发给别人。</dd>
       <dt>monitor.xlsx</dt><dd>Excel 工作簿，16 个工作表，带色阶。设置里“表格格式”选 CSV 时改为 6 个 CSV 文件。</dd>
       <dt>离场猪.txt</dt><dd>已死亡、淘汰或转出的猪的耳标号，名单上的猪不再报警。见<a href="#removed">离场猪名单</a>。</dd>
+      <dt>换耳标.txt</dt><dd>补打过耳标的猪的旧号和新号，按一头猪算。见<a href="#retag">换耳标登记</a>。</dd>
       <dt>.cache\</dt><dd>已经读过的导出文件，下次只读新的文件，监控更快。可以随时删除，下次运行会重新建。</dd>
       <dt>tidypptsdm.log</dt><dd>每次运行的记录，出错时的详细信息也在这里。超过 1 MB 时改名为 tidypptsdm.log.1，重新开始写。</dd>
     </dl>
@@ -54,6 +55,7 @@
 │  └─ monitor.xlsx            <span class="c">← 表格</span>
 ├─ 2024-05-25\…
 ├─ 离场猪.txt
+├─ 换耳标.txt
 ├─ .cache\                    <span class="c">← 读过的数据，可删除</span>
 └─ tidypptsdm.log
 
@@ -179,7 +181,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 </div></section>
 
 <section id="alerts"><div class="wrap">
-  <h2>九种警报</h2>
+  <h2>十二种警报</h2>
   <p class="intro">括号里是默认值，可以在数据监控页签的“监控设置”里改。表格按严重、警告、待确认排序。</p>
   <table class="stack">
     <thead><tr><th>情况</th><th>级别</th><th>什么时候出现</th><th>先查什么</th></tr></thead>
@@ -193,6 +195,9 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
       <tr><td>低采食</td><td><span class="pill p-w">警告</span></td><td>猪来了，但当天采食量低于“低采食阈值”（0.5 kg/天）。写明已连续几天。</td><td>看猪的健康状况。</td></tr>
       <tr><td>采食骤降</td><td><span class="pill p-w">警告</span></td><td>猪当天的采食量比它自己前 5 个有访问的日子的平均低“个体采食骤降”（50%）以上。前几天平均不到 1 kg 或少于 2 天的猪不检查；设为 0 则不检查。</td><td>往往比“低采食”更早发现生病的猪。</td></tr>
       <tr><td>长期未访问</td><td><span class="pill p-a">待确认</span></td><td>猪已经超过 3 天没有访问。</td><td>确认是否已死亡、淘汰或转出；是的话写进<a href="#removed">离场猪.txt</a>。</td></tr>
+      <tr><td>可能掉耳标</td><td><span class="pill p-d">严重</span></td><td>猪不来了，同一台站没读到耳标的访问又同时明显增多。采食量是估计值，只有一头猪掉标时才写。</td><td>检查耳标，补打后写进<a href="#retag">换耳标.txt</a>。</td></tr>
+      <tr><td>可能刚换站</td><td><span class="pill p-w">警告</span></td><td>猪没来原来的站，当天只在另一台站出现 1～2 次。</td><td>可能刚调过去，也可能是误读，第二天再看。</td></tr>
+      <tr><td>已空栏</td><td><span class="pill p-a">待确认</span></td><td>测定站没有访问，原来站上的猪已出现在别的测定站。</td><td>确认是不是都调走了。</td></tr>
     </tbody>
   </table>
   <div class="note">一台站全天没有访问或中途停止记录时，站上的猪不会逐头报“没有访问”，只报一条测定站警报；猪表里这些猪的状态是“站停止记录”。离场名单上的猪不报警。</div>
@@ -207,13 +212,13 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
   <h3>猪表</h3>
   <div class="two wide">
     <div>
-      <p>窗口内归在这台站的每头猪一行（一头猪去过几台站时，归到窗口内访问最多的那台）。</p>
+      <p>窗口内归在这台站的每头猪一行（一头猪去过几台站时，归到它现在所在的那台，说明里写从哪台站、什么时候调来；首页的“换站的猪”列出换站前后的采食）。</p>
       <dl class="cols">
         <dt>猪</dt><dd>耳标号</dd>
         <dt>状态</dt><dd>见下方标签</dd>
         <dt>访问</dt><dd>最后一天的访问次数</dd>
         <dt>采食 kg</dt><dd>最后一天的采食量</dd>
-        <dt>平均采食 kg/天</dt><dd>窗口内每天的平均，没来的日子按 0 计</dd>
+        <dt>平均采食 kg/天</dt><dd>窗口内每天的平均，没来的日子按 0 计，两个耳标之间没有耳标的日子不计入</dd>
         <dt>低采食 天</dt><dd>窗口内低于阈值的天数，大于 0 时标橙</dd>
         <dt>未访问 天</dt><dd>窗口内一次都没来的天数，大于 0 时标橙</dd>
         <dt>距上次访问 天</dt><dd>0 = 最后一天来过</dd>
@@ -367,7 +372,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
       <tr><td>days</td><td>窗口内的天数（从这头猪第一次出现或窗口开始算起）</td></tr>
       <tr><td>no_visit_days</td><td>一次都没来的天数</td></tr>
       <tr><td>low_feed_days</td><td>采食低于阈值的天数</td></tr>
-      <tr><td>mean_feed_kg</td><td>平均每天采食，没来的日子按 0 计</td></tr>
+      <tr><td>mean_feed_kg</td><td>平均每天采食，没来的日子按 0 计，两个耳标之间没有耳标的日子不计入</td></tr>
       <tr><td>last_feed_kg</td><td>最后一天采食</td></tr>
       <tr><td>last_visits</td><td>最后一天访问次数</td></tr>
       <tr><td>last_weight_kg</td><td>最后一次称到的体重</td></tr>
@@ -404,6 +409,22 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 15102  2024-05-22 死亡</pre>
 </div></section>
 
+<section id="retag"><div class="wrap two wide">
+  <div>
+    <h2>换耳标登记</h2>
+    <p>猪掉了电子耳标、补打了新耳标，程序会把新号当成另一头猪。在数据监控页签点“换耳标登记…”登记后，新旧耳标号按一头猪算，用现在的耳标号显示。</p>
+    <ol>
+      <li>每补打一次写一行：旧耳标号、新耳标号、补打日期。</li>
+      <li>同一头猪又掉了又补打，再写一行，旧号写上一次补打的号。</li>
+      <li>保存，再点“运行监控”。</li>
+    </ol>
+    <p>旧耳标不来了、又出现体重接得上的新耳标时，报告首页的“可能补打了耳标”会列出来，确认后把最后一列写进登记。体重相近的猪可能认错，所以程序不自动合并。</p>
+  </div>
+  <pre><span class="c"># 旧耳标号 新耳标号 补打日期</span>
+414707  520113  2026-12-20
+520113  530246  2026-12-28</pre>
+</div></section>
+
 <section id="patterns"><div class="wrap">
   <h2>常见异常怎么判断</h2>
   <p class="intro">同样是“采食少了”，原因可能在猪、在料、在设备。把几种结果放在一起看：</p>
@@ -414,7 +435,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
       <tr><td>未识别 % 升高，猪数下降，但访问次数没怎么变</td><td>耳标脱落或天线问题</td><td>看哪几头猪“没有访问”，检查它们的耳标。</td></tr>
       <tr><td>整站头均采食下降，猪数正常</td><td>下料或料槽问题</td><td>检查下料器、料槽和饲料；采食图里所有猪同时变少。</td></tr>
       <tr><td>只有一两头猪采食骤降或低采食</td><td>猪自身的问题</td><td>到栏里看这头猪；看采食图它的色块从哪天开始变窄。</td></tr>
-      <tr><td>一头猪连续几天没来</td><td>死亡、淘汰、转出，或耳标掉了</td><td>确认后写进离场猪名单，或重新打耳标。</td></tr>
+      <tr><td>一头猪连续几天没来</td><td>死亡、淘汰、转出，或耳标掉了</td><td>确认后写进离场猪名单，或重新打耳标并写进换耳标登记。</td></tr>
       <tr><td>体重异常 % 偏高，体重图红点多</td><td>称重不准</td><td>检查秤是否需要校准、秤台是否有异物。</td></tr>
       <tr><td>运行信息说“最新数据是 N 天前”</td><td>导出文件没有更新</td><td>看数据下载页签的下载进度和定时任务的上次结果。</td></tr>
       <tr><td>同一个场的站点有相同的测定站编号，监控提示没有放进这些测定站</td><td>两个站点网站的测定站编号重复</td><td>见<a href="index.html#folders">使用说明·文件夹</a>。</td></tr>
@@ -423,7 +444,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.3.0 · tidyppt-station 0.3.4</span>
+  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.4.0 · tidyppt-station 0.3.4</span>
   <span><a href="index.html">使用说明</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 </body>

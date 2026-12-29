@@ -270,6 +270,7 @@ class MonitorPanel(sdm_gui.App):
         self.fold = ttk.Label(head, style="Section.TLabel", cursor="hand2")
         self.fold.pack(side="left")
         ttk.Button(head, text="离场猪名单…", command=self.edit_removed).pack(side="right")
+        ttk.Button(head, text="换耳标登记…", command=self.edit_retags).pack(side="right", padx=(0, 8))
         for text, var in (("监控结果文件夹", self.v_out), ("原始数据文件夹", self.v_data)):
             ttk.Button(head, text=text, command=lambda v=var: self.open_dir(v.get())).pack(side="right", padx=(0, 8))
         self.fold_text = ttk.Label(head, style="Muted.TLabel", cursor="hand2")
