@@ -14,9 +14,9 @@ dependencies = [
   # 系统关注 and 数据下载: tidypptsdd 0.4.1 (drives Chrome or Edge by itself, no Playwright).
   # Move to @v0.4.1 once that release is tagged.
   "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@a92a88593a59c7107cdbcc563f94ace1651460ec",
-  # 数据监控: tidypptsdm 1.3.0 (开始测定日期 of each station; the browser draws the charts).
-  # Move to "tidypptsdm>=1.3.0" once that release is on PyPI.
-  "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@13bffbe6e93d55360135b1291a30643e126f6d35",
+  # 数据监控: tidypptsdm 1.4.0 (pigs that change stations or ear tags; the browser draws the charts).
+  # Move to "tidypptsdm>=1.4.0" once that release is on PyPI.
+  "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@054a7347212c6e0d0d4f53f9cf967a0352d33475",
 ]
 
 [project.optional-dependencies]
