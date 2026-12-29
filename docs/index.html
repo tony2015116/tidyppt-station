@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.7</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.8</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -90,7 +90,7 @@
       <ul>
         <li><b>立即检查并删除</b>：马上删一次；<b>只检查不删除</b>：只看有哪些警报。第一次用时建议先点“只检查不删除”，核对条数和网站上一致再删除。</li>
         <li><b>定时删除</b>：填“每 N 分钟”，点“开启定时”，由 Windows 计划任务在后台运行。页面顶部的绿条显示是否已开启、今天检查和删除了多少。</li>
-        <li><b>所有定时任务…</b>：每个站点的定时删除任务和它们的运行记录（检查几次、删了几条、有没有出错），可以暂停、恢复、立即运行。</li>
+        <li><b>所有定时任务…</b>：每个站点的定时删除任务和它们的运行记录（检查几次、删了几条、有没有出错），可以暂停、恢复、立即运行，也可以按住 Ctrl 选几个一起删除，或点“全部删除”。程序没有记录、但还留在 Windows 里的任务（包括旧程序 tidypptsdd 开的）标为“记录外”，同样可以在这里删除。</li>
         <li><b>历史统计</b>：每日汇总、按警报类型、按测定站、全部记录四种方式查看，“打开历史文件”得到 CSV。同一台测定站 1 小时内报警 3 次以上，页面上会提示“反复报警”。</li>
         <li><b>清除记录…</b>：清除这个站点在本机的警报和检查记录，可以全部清除，或只清除 30 天以前的。不影响网站上的系统关注和定时删除；清除后不能恢复。</li>
       </ul>
@@ -283,7 +283,7 @@ res &lt;- run_pipeline(raw)</pre>
       <h3>暂停和恢复</h3>
       <p>选中任务点“暂停”，到点不运行，设置都保留；点“恢复”继续。恢复后的第一次下载会补最近 30 天缺的数据，更早的在数据下载页签选日期手动下载。“全场下载完自动监控”不等暂停的任务。系统关注的定时任务也可以暂停。</p>
       <h3>定时删除系统关注</h3>
-      <p>在系统关注页签填“每 N 分钟”，点“开启定时”；“关闭定时”停止。</p>
+      <p>在系统关注页签填“每 N 分钟”，点“开启定时”；每个站点各有一个任务，“关闭定时”只停止当前站点的；几个站点一起停止时，在“所有定时任务…”里删除。</p>
     </div>
     <figure><img class="shot" src="img/farm-task-list.png" alt="所有定时任务列表" loading="lazy" width="960" height="640"><figcaption>所有定时任务：“二场”已暂停；下面修改选中的按场定时任务</figcaption></figure>
   </div>
@@ -342,7 +342,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.7 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.8 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 
