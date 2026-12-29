@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import re
 
-from .theme import BAD, C, HEAD, OK, WARN, boxed
+from .theme import C, boxed
 
 LINE = re.compile(r"[✓○✗]?\s*测定站 (.+?)，(\d{4}-\d\d-\d\d)(：有数据 → |：无数据 → | 失败：| 没有下载成功：)(.*)", re.S)
 KINDS = {"：有数据 → ": "ok", "：无数据 → ": "empty", " 失败：": "fail", " 没有下载成功：": "retry"}
-STATES = {  # text, colour, background
-    "wait": ("○  等待", C["muted"], C["page"]), "now": ("◐  下载中", WARN, "#FFF4D6"),
-    "ok": ("✔  有数据", OK, "#E8F5EC"), "empty": ("–  无数据", "#7A5D00", "#FBF6E2"),
-    "fail": ("✘  失败", BAD, "#FDE8E7"), "retry": ("↻  稍后重试", HEAD, "#E8F2F6"),
-    "none": ("·  没有下载", C["muted"], "#F1F2F4"),
+STATES = {  # text, colour, background: keys of theme.C
+    "wait": ("○  等待", "muted", "page"), "now": ("◐  下载中", "warn", "warn_bg"),
+    "ok": ("✔  有数据", "ok", "ok_bg"), "empty": ("–  无数据", "empty", "empty_bg"),
+    "fail": ("✘  失败", "bad", "bad_bg"), "retry": ("↻  稍后重试", "info", "retry_bg"),
+    "none": ("·  没有下载", "muted", "off_bg"),
 }
 COLUMNS = (("#", 44, "center"), ("测定站", 90, "center"), ("日期", 110, "center"), ("状态", 110, "center"),
            ("保存位置 / 说明", 420, "w"))
@@ -29,7 +29,7 @@ class ProgressTable:
             tree.heading(name, text=name, anchor=anchor)
             tree.column(name, width=width, anchor=anchor, stretch=name == COLUMNS[-1][0])
         for state, (_, color, background) in STATES.items():
-            tree.tag_configure(state, foreground=color, background=background)
+            tree.tag_configure(state, foreground=C[color], background=C[background])
         scroll = ttk.Scrollbar(inside, command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")

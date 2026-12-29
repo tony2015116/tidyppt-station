@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.6</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.7</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -69,7 +69,7 @@
       </ul>
       <div class="note">更新和重新安装都不会改动站点、密码、分组、定时任务和已下载的数据：这些都在 <code>%APPDATA%\tidyppt-station\</code> 和你选的数据文件夹里，不在程序文件夹里。</div>
     </div>
-    <figure><img class="shot" style="max-width:499px" src="img/update.png" alt="更新程序窗口：有新版本 0.3.7，需要下载 1.0 MB" loading="lazy" width="499" height="122"><figcaption>“检查更新”窗口（示意：假设发布了 0.3.7）</figcaption></figure>
+    <figure><img class="shot" style="max-width:488px" src="img/update.png" alt="更新程序窗口：有新版本 0.3.8，需要下载 1.0 MB" loading="lazy" width="488" height="131"><figcaption>“检查更新”窗口（示意：假设发布了 0.3.8）</figcaption></figure>
   </div>
 </div></section>
 
@@ -92,6 +92,7 @@
         <li><b>定时删除</b>：填“每 N 分钟”，点“开启定时”，由 Windows 计划任务在后台运行。页面顶部的绿条显示是否已开启、今天检查和删除了多少。</li>
         <li><b>所有定时任务…</b>：每个站点的定时删除任务和它们的运行记录（检查几次、删了几条、有没有出错），可以暂停、恢复、立即运行。</li>
         <li><b>历史统计</b>：每日汇总、按警报类型、按测定站、全部记录四种方式查看，“打开历史文件”得到 CSV。同一台测定站 1 小时内报警 3 次以上，页面上会提示“反复报警”。</li>
+        <li><b>清除记录…</b>：清除这个站点在本机的警报和检查记录，可以全部清除，或只清除 30 天以前的。不影响网站上的系统关注和定时删除；清除后不能恢复。</li>
       </ul>
     </div>
     <figure><img class="shot" src="img/alerts.png" alt="系统关注页签" loading="lazy" width="1080" height="760"><figcaption>系统关注页签</figcaption></figure>
@@ -137,7 +138,7 @@
   <div class="two" id="tab-stats" style="margin-top:48px">
     <div>
       <h3>4. 运行统计</h3>
-      <p>选场、批次和近 7、30、90 天，看数据下载和数据监控各成功、失败了多少天。每天一格，点一格只看那一天。</p>
+      <p>选场、批次和近 7、30、90 天，看数据下载和数据监控各成功、失败了多少天。左边的圆环是成功和已补上的天数占有记录天数的比例。右边每天一格，鼠标放上去显示那天的结果，点一格只看那一天。</p>
       <ul>
         <li><b>成功</b>（绿）：这一天要下载的都下载到了；当天失败、当天又下载成功的也算。“无数据”不算失败。</li>
         <li><b>已补上</b>（蓝）：当天失败或没运行，后来数据都补齐了，手动、自动都算。还缺一台测定站就不算。监控是之后有一次监控包含了那天的数据。</li>
@@ -146,9 +147,10 @@
         <li><b>失败和没运行</b>：哪天、哪个批次、哪台测定站、缺哪天的数据、什么原因、现在补上了没有。选中还缺的行，点“补下选中的”重新下载。</li>
         <li><b>查看当天日志</b>打开选中那天的全部日志；<b>导出表格</b>把当前表格存成 CSV。</li>
       </ul>
-      <p>从 0.3.3 版开始记录。更早的日子按已保存的文件推算：有文件是那天下载的就算成功，看不到当时的失败原因；空白格子表示没有记录。自己从网站下载的文件，要和程序保存的文件名、位置一致才算补上。</p>
+      <p>从 0.3.3 版开始记录。更早的日子按已保存的文件推算：有文件是那天下载的就算成功，看不到当时的失败原因；浅灰的空格子表示没有记录。自己从网站下载的文件，要和程序保存的文件名、位置一致才算补上。</p>
     </div>
-    <figure><img class="shot" src="img/stats.png" alt="运行统计页签：每天一格，下面是失败和没运行的明细" loading="lazy" width="1080" height="760"><figcaption>运行统计：近 30 天（示例数据）</figcaption></figure>
+    <figure><img class="shot" src="img/stats.png" alt="运行统计页签：每天一格，下面是失败和没运行的明细" loading="lazy" width="1080" height="760"><figcaption>运行统计：近 30 天（示例数据）</figcaption>
+      <img class="shot" style="margin-top:16px" src="img/stats-dark.png" alt="深色模式的运行统计页签" loading="lazy" width="1080" height="760"><figcaption>深色模式</figcaption></figure>
   </div>
 
   <div class="two" id="tab-settings" style="margin-top:48px">
@@ -162,6 +164,7 @@
         <li><b>关注页面</b>：“系统关注”的网址，可以不填，默认打开 <code>网址/system/AlarmPage.web</code>，打不开再从“维护”菜单进入。</li>
         <li><b>数据文件夹</b>：只要选这一个，程序按场自动分文件夹，下方会提示数据和报告分别在哪里。</li>
         <li><b>浏览器</b>：Edge 或 Chrome，用电脑上已经装好的，不用另外下载；勾选“后台运行”就不显示浏览器窗口。</li>
+        <li><b>外观</b>：浅色、深色或跟随系统（默认）。窗口右上角的“深色模式”“浅色模式”可以直接切换。</li>
         <li><b>定时任务</b>：“定时下载任务…”“定时删除任务…”分别打开两类任务的列表。</li>
       </ul>
     </div>
@@ -307,10 +310,10 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
     <tbody>
       <tr><td>config.json</td><td>站点、密码（Windows 加密）、分组、定时任务</td></tr>
       <tr><td>monitor.json</td><td>数据监控的设置</td></tr>
-      <tr><td>station.json</td><td>所属场、全场下载完自动监控、各批次的开始测定日期</td></tr>
+      <tr><td>station.json</td><td>所属场、全场下载完自动监控、各批次的开始测定日期、外观</td></tr>
       <tr><td>下载记录\</td><td>每个站点、每个定时任务最近一次下载完成的日期</td></tr>
       <tr><td>运行记录.jsonl</td><td>每次下载和监控的结果，“运行统计”从这里统计</td></tr>
-      <tr><td>系统关注历史.csv</td><td>删除过的警报</td></tr>
+      <tr><td>系统关注历史.csv、系统关注运行记录.csv</td><td>删除过的警报、每次检查的结果，“清除记录…”从这里清除</td></tr>
       <tr><td>logs\</td><td>每次运行的日志；<code>每天\</code> 里按天保存，保留 100 天</td></tr>
     </tbody>
   </table>
@@ -339,7 +342,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.6 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.7 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 

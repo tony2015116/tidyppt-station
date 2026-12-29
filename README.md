@@ -51,7 +51,9 @@ D:\测定站数据\                         ← 数据文件夹
 3. **数据下载**：选站点，填测定站编号或分组、日期，点“开始下载”。表格里每台测定站每天一行，显示有数据、无数据或失败的原因。
 4. **数据监控**：下载完自动打开，显示监控结果，“打开报告”看报告；也可以选场后点“运行监控”。各批次开始测定的时间不同时，在“开始测定日期”点“按批次设置…”，给每个批次填一个日期（批次来自定时下载任务：一个任务就是一批，按场定时里每行一批），之前的数据不监控。
 5. **导出合并数据**：在数据监控页签点“导出合并数据…”，把全场各测定站、各天的数据合并成 CSV。`访问明细.csv` 一次访问一行，R 包 [tidypptsda](https://github.com/tony2015116/tidypptsda) 的 `read_station()` 可以直接读；`每头猪每天.csv` 一头猪一天一行，用 Excel 看。
-6. **系统关注**：打开程序时显示的第一页，用数据下载页签选的站点。
+6. **系统关注**：打开程序时显示的第一页，用数据下载页签选的站点。“清除记录…”清除这个站点在本机的警报和检查记录（全部，或 30 天以前的），不影响网站，清除后不能恢复。
+7. **深色模式**：窗口右上角切换；“设置”页签的“外观”可选跟随系统（默认）、浅色或深色。
+8. **使用说明**：窗口右上角打开[说明网站](https://mguo.dpdns.org/tidyppt-station/)，连不上时改开[备用网址](https://tony2015116.github.io/tidyppt-station/)。
 
 ### 定时任务
 
@@ -69,10 +71,11 @@ D:\测定站数据\                         ← 数据文件夹
 
 - `config.json`：站点、密码（Windows 加密）、分组、定时任务
 - `monitor.json`：数据监控的设置
-- `station.json`：所属场、全场下载完自动监控、各批次的开始测定日期
+- `station.json`：所属场、全场下载完自动监控、各批次的开始测定日期、外观
 - `下载记录\`：每个站点、每个定时任务最近一次下载完成的日期
 - `运行记录.jsonl`：每次下载和监控的结果，“运行统计”从这里统计
-- `系统关注历史.csv`、`logs\`（`logs\每天\` 按天保存，保留 100 天）
+- `系统关注历史.csv`、`系统关注运行记录.csv`：删除过的警报和每次检查的结果
+- `logs\`（`logs\每天\` 按天保存，保留 100 天）
 
 第一次打开时，会把 tidypptsdd 已保存的站点、密码、分组、系统关注历史和 tidypptsdm 的监控设置复制过来；它们原来的定时任务不会复制，仍由原来的程序运行。
 
@@ -95,6 +98,6 @@ pyinstaller --noconfirm packaging/tidyppt-station.spec
 python packaging/make_app.py
 ```
 
-`src/tidyppt_station/theme.py` 是界面的配色和控件样式（与 [yingzi-downloader](https://github.com/tony2015116/yingzi-downloader) 一致），`packaging/preview.py` 生成说明里的截图。
+`src/tidyppt_station/theme.py` 是界面的配色（浅色 `LIGHT`、深色 `DARK`）和控件样式（与 [yingzi-downloader](https://github.com/tony2015116/yingzi-downloader) 一致），`packaging/preview.py` 生成说明里的截图（加 `dark` 是深色）。
 
 打包时库的版本固定在 `packaging/versions.txt`。只改程序代码时运行环境不变，用户可以用小更新包；改了这些版本，用户需要重新下载一次完整的程序。

@@ -35,7 +35,7 @@ MODULE = "tidyppt_station"
 RAW, RESULTS = "原始数据", "监控结果"
 CATCH_UP_DAYS = 30        # a daily download also fetches what is missing in the days before (tidypptsdd: 7)
 DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True,
-            "batch_starts": {}}
+            "batch_starts": {}, "look": "system"}
 
 
 def folder() -> Path:

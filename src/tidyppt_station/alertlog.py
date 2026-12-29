@@ -1,0 +1,71 @@
+"""清除记录…: take the alerts and checks of one site out of tidypptsdd's files on this computer
+(系统关注历史.csv and 系统关注运行记录.csv). The website of the station is not touched."""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import os
+from pathlib import Path
+
+from tidypptsdd import alerts
+
+
+def _files() -> tuple[tuple[Path, str], tuple[Path, str]]:
+    """The two files, and the column with the day that 历史统计 counts a row under."""
+    return (alerts.history_path(), "日期"), (alerts.runs_path(), "开始时间")
+
+
+def _split(path: Path, column: str, site: str, days: int | None) -> tuple[list[str], list[dict], int]:
+    """(the columns, the rows to keep, how many go). days: only what is older; None: all."""
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle)
+            rows, fields = list(reader), list(reader.fieldnames or [])
+    except FileNotFoundError:
+        return [], [], 0
+    first = (dt.date.today() - dt.timedelta(days=days)).isoformat() if days is not None else ""
+
+    def goes(row: dict) -> bool:
+        if row.get("站点") != site:
+            return False
+        if days is None:
+            return True
+        for text in (alerts.iso_date(row.get(column) or ""), row.get("记录时间") or ""):
+            try:
+                return dt.date.fromisoformat(text[:10]).isoformat() < first
+            except ValueError:      # not a date: the time when it was recorded
+                pass
+        return False
+
+    keep = [row for row in rows if not goes(row)]
+    return fields, keep, len(rows) - len(keep)
+
+
+def count(site: str, days: int | None = None) -> tuple[int, int]:
+    """How many alerts and checks clear() would remove."""
+    try:
+        return tuple(_split(path, column, site, days)[2] for path, column in _files())
+    except OSError:
+        return 0, 0
+
+
+def clear(site: str, days: int | None = None) -> tuple[int, int]:
+    """Remove them. Each file is written next to the old one and then put in its place, so that
+    it is never half written; OSError when that is not possible (open in Excel)."""
+    gone = []
+    for path, column in _files():
+        fields, keep, n = _split(path, column, site, days)
+        gone.append(n)
+        if not n:
+            continue
+        new = path.with_name(path.name + ".new")
+        try:
+            with open(new, "w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.DictWriter(handle, fields, extrasaction="ignore")
+                writer.writeheader()
+                writer.writerows(keep)
+            os.replace(new, path)
+        finally:
+            new.unlink(missing_ok=True)
+    return gone[0], gone[1]
