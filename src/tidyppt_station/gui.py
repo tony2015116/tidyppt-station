@@ -20,6 +20,7 @@ import os
 import queue
 import tempfile
 import threading
+import traceback
 from pathlib import Path
 
 from tidypptsdd import gui as sdd_gui
@@ -28,7 +29,7 @@ from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import batches, runlog, runstats, settings, theme, update
+from . import batches, export, runlog, runstats, settings, theme, update
 from .progress import ProgressTable
 from .statspage import StatsPage
 
@@ -251,6 +252,8 @@ class MonitorPanel(sdm_gui.App):
         self.b_report.pack(side="right", padx=8)
         self.b_folder = ttk.Button(bottom, text="打开结果文件夹", command=self.open_folder, state="disabled")
         self.b_folder.pack(side="right")
+        self.b_export = ttk.Button(bottom, text="导出合并数据…", command=self.export_data)
+        self.b_export.pack(side="right", padx=8)
         self.bar = ttk.Progressbar(bottom, mode="determinate", maximum=1.0, length=200)
         self.bar.pack(side="left")
         ttk.Label(bottom, textvariable=self.status).pack(side="left", padx=(10, 0))
@@ -408,9 +411,95 @@ class MonitorPanel(sdm_gui.App):
             first = (dt.date.fromisoformat(last) - dt.timedelta(days=int(s["days"]) - 1)).isoformat()
         runlog.monitor_done(how, farm, lines, first, last, done[4] if done[1] else None, ok=bool(done[1]))
 
+    def run(self) -> None:
+        super().run()
+        if self.busy:
+            self.b_export.configure(state="disabled")
+
     def _done(self, *args) -> None:
+        self.b_export.configure(state="normal")
+        if args[0] == "export":
+            self._exported(args[1])
+            return
         super()._done(*args)
         self.station.stats.refresh()
+
+    # ------------------------------------------------------------------ 导出合并数据
+    exporting = False
+    monitor_next: str | None = None     # a site downloaded meanwhile: its farm is monitored after the export
+
+    def export_data(self):
+        """Ask what to export; the files are written in the background."""
+        from tkinter import messagebox
+
+        from tidypptsdm._messages import Abort
+
+        if self.busy:
+            return None
+        try:
+            s = self._settings()
+        except Abort as error:
+            messagebox.showinfo("没有导出", str(error), parent=self.root)
+            return None
+        st, farm = self.station, self.farm.get()
+        files, clashes = settings.farm_files(st.data_root(), farm, st.profile_names(), st.station)
+        if not files:
+            messagebox.showinfo("没有导出", f"场“{farm}”的原始数据里还没有数据文件。", parent=self.root)
+            return None
+
+        def start(options: dict, problems: list[str]) -> None:
+            if self.busy:           # a monitor started while the window was open
+                messagebox.showinfo("没有导出", "数据监控正在运行，请等它完成后再导出。", parent=self.root)
+                return
+            self.busy = self.exporting = True
+            for button in (self.b_run, self.b_export):
+                button.configure(state="disabled")
+            self.status.set("正在导出…")
+            self.log.configure(state="normal")
+            self.log.delete("1.0", "end")
+            self.in_progress = False
+            self.log.configure(state="disabled")
+            if clashes:
+                problems = [f"⚠ 这些测定站在同一个场的多个站点都有数据，没有导出：{settings.clash_text(clashes)}", *problems]
+            for line in problems:
+                self.q.put(("line", line, "warn"))
+            args = self._monitor_args(s)
+            options = {**options, "farm": farm, "station": args["station"], "time_zone": args["time_zone"]}
+            threading.Thread(target=self._export, args=(files, s["out"], options), daemon=True).start()
+
+        return export.ExportDialog(st, farm, files, start)
+
+    def _export(self, files: list[Path], out: str, options: dict) -> None:
+        from tidypptsdm._export import export_zh
+        from tidypptsdm._zh import FileSink, TeeSink, open_log
+
+        log = open_log(out)
+        sink = TeeSink(sdm_gui._QueueSink(self.q), FileSink(log) if log else None)
+        folders = None
+        try:
+            folders = export_zh(files, out, sink, **options)
+        except Exception:  # noqa: BLE001 - never leave the window waiting
+            sink.line("✗ 程序出错，详细信息已写入监控结果文件夹里的 tidypptsdm.log。", "bad")
+            sink.detail(traceback.format_exc())
+        finally:
+            if log:
+                log.write("\n")
+                log.close()
+            self.q.put(("done", "export", folders))
+
+    def _exported(self, folders: list[Path] | None) -> None:
+        self.busy = self.exporting = False
+        self.b_run.configure(state="normal")
+        if folders:
+            self.last_folder = folders[0] if len(folders) == 1 else folders[0].parent
+            self.b_folder.configure(state="normal")
+            self.status.set("导出完成，点“打开结果文件夹”查看。")
+        else:
+            self.bar["value"] = 0
+            self.status.set("没有导出，原因见运行信息。")
+        site, self.monitor_next = self.monitor_next, None
+        if site:
+            self.station.start_monitor(site)
 
     def _monitor_farm(self, s: dict) -> None:
         st = self.station
@@ -1055,6 +1144,10 @@ class StationApp(sdd_gui.App):
         waiting = settings.still_waiting(farm, self.profile_names(), self.config.schedules, self.station)
         if waiting:
             self.append(settings.waiting_text(farm, waiting))
+            return None
+        if self.monitor.exporting:
+            self.append("正在导出合并数据，导出完再运行数据监控。")
+            self.monitor.monitor_next = site
             return None
         if self.monitor.busy:
             self.append("数据监控正在运行，这次下载完不再另外监控。")
