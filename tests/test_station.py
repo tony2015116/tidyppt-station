@@ -353,6 +353,154 @@ def test_farm_task_downloads_each_site_then_monitors(appdata, monkeypatch):
     assert Config.load().download_path == str(appdata / "data")   # the data folder is not changed
 
 
+def test_farm_task_downloads_the_batches_of_a_site_together(appdata, monkeypatch):
+    from tidypptsdd import downloader
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import cli, farmtask, runlog, settings
+
+    settings.use_own_folder()
+    monkeypatch.setattr(Profile, "password", lambda self: "pw")
+    rows = [("一场", "b1", "101-102"), ("西区", "b1", "301"), ("一场", "b2", "103"), ("一场", "b3", "没有的分组")]
+    entry = farmtask.make_entry("全场", "07:30", "一场", [
+        {"profile": p, "batch": b, "locations": where} for p, b, where in rows], "edge")
+    Config(profiles=[Profile(name="一场", password_blob="x"), Profile(name="西区", password_blob="x")],
+           download_path=str(appdata / "data"), schedules=[entry]).save()
+    settings.save({**settings.load(), "farms": {"西区": "一场"}, "monitor_after_download": False})
+    calls = []
+    monkeypatch.setattr(downloader, "run_download",
+                        lambda job, log, stop=None: calls.append(job.locations) or (1, 0, []))
+    assert cli.main(["run", "--days-ago", "1", "--log", "全场", "--farm-task", "全场"]) == 1
+    assert calls == ["101-102 103", "301"]               # one login per site; b3 does not stop the others
+    log = (appdata / "appdata" / "tidyppt-station" / "logs" / "全场.log").read_text(encoding="utf-8")
+    assert "站点 1/2：一场（b1（101-102）、b2（103）、b3（没有的分组）" in log and "✗ 批次“b3”没有下载" in log
+    record = next(r for r in runlog.read() if r["kind"] == "download")
+    assert record["sites"] == {"一场": ["101", "102", "103"], "西区": ["301"]}
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_window_adding_a_task_keeps_the_others(appdata, monkeypatch):
+    """The window 添加定时 kept the name of the last task, and the new one replaced it."""
+    from tkinter import messagebox
+
+    from tidypptsdd import schedule
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import gui, settings
+
+    settings.use_own_folder()
+    asked, warned, out, answer = [], [], {}, [False]
+    monkeypatch.setattr(messagebox, "askyesno", lambda title, text, **k: asked.append(text) or answer[0])
+    monkeypatch.setattr(messagebox, "showwarning", lambda title, text, **k: warned.append(text))
+    monkeypatch.setattr(schedule, "schedule_daily", lambda *a, **k: [])
+    monkeypatch.setattr(schedule, "task_status", lambda: {})
+    monkeypatch.setattr(Profile, "remembers_password", property(lambda self: True))
+    monkeypatch.setattr(Profile, "password", lambda self: "pw")
+    Config(profiles=[Profile(name=n, url="http://a", username="a", password_blob="x") for n in ("一区", "二区")],
+           active_profile="一区", download_path=str(appdata / "data"), groups={"一栋": "101", "二栋": "301"}).save()
+
+    def ready(app):
+        def choose(site, stations):
+            app.v["profile"].set(site)
+            app.load_profile(site)
+            app.remember.set(True)
+            app.v["locations"].set(stations)
+
+        def tasks():
+            return {t["name"]: (t["profile"], t["locations"]) for t in app.config.schedules}
+
+        choose("一区", "一栋")
+        app.add_schedule().add()
+        choose("二区", "二栋")
+        app.add_schedule().add()
+        out["two"] = tasks()
+        choose("二区", "一栋")                         # the same group name at another site
+        dialog = app.add_schedule()
+        out["free"] = app.v["schedule_name"].get()
+        choose("二区", "二栋")                         # chosen while the window is open
+        choose("二区", "一栋 302")
+        out["follows"] = app.v["schedule_name"].get()
+        app.v["schedule_name"].set("一栋")            # typed: the name of the task of the other site
+        dialog.add()
+        out["no"] = tasks(), bool(dialog.window.winfo_exists())
+        answer[0] = True
+        dialog.add()
+        out["yes"] = tasks()
+        d = app.manage_schedules()
+        d.tree.selection_set("二栋")
+        d.show()
+        d.v["name"].set("一栋")
+        d.save()
+        out["renamed"] = tasks()
+
+    gui.run_gui(autoclose_ms=300, on_ready=ready)
+    assert out["two"] == {"一栋": ("一区", "一栋"), "二栋": ("二区", "二栋")}
+    assert out["free"] == out["follows"] == "一栋-二区"
+    assert out["no"] == (out["two"], True) and "站点“一区”" in asked[0]
+    assert out["yes"] == {**out["two"], "一栋": ("二区", "一栋 302")} and len(asked) == 2
+    assert out["renamed"] == out["yes"] and "已经有定时任务“一栋”" in warned[0]
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_window_batches_of_a_farm_task(appdata, monkeypatch):
+    from tkinter import messagebox
+
+    from tidypptsdd import schedule
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import farmtask, gui, settings
+
+    settings.use_own_folder()
+    monkeypatch.setattr(schedule, "schedule_daily", lambda *a, **k: [])
+    monkeypatch.setattr(schedule, "unschedule", lambda *a: True)
+    monkeypatch.setattr(schedule, "task_status", lambda: {})
+    monkeypatch.setattr(Profile, "remembers_password", property(lambda self: True))
+    monkeypatch.setattr(messagebox, "showwarning", lambda *a, **k: pytest.fail(str(a)))
+    old = [{"profile": "一场", "locations": "101"}, {"profile": "西区", "locations": "301"}]     # as 0.3.3 saved it
+    Config(profiles=[Profile(name=n, url="http://a", username="a", password_blob="x") for n in ("一场", "西区")],
+           active_profile="一场", download_path=str(appdata / "data"), groups={"二栋": "201-202"},
+           schedules=[farmtask.make_entry("一场全场", "07:30", "一场", old, "edge")]).save()
+    settings.save({**settings.load(), "farms": {"西区": "一场"}, "batch_starts": {"一场全场": "2026-12-01"}})
+    out = {}
+
+    def ready(app):
+        app.schedule_scope.set("farm")
+        dialog = app.make_schedule()
+        rows = dialog.rows
+        out["old"] = [(r["profile"], r["batch"]) for r in rows.get()]
+        rows.add(rows.sites[0])
+        rows.rows[1]["var"].set("二栋")
+        out["auto"] = rows.rows[1]["batch"].get()
+        rows.rows[1]["batch"].set("b2")
+        rows.add(rows.sites[1])
+        rows.remove(rows.sites[1], rows.rows[-1])
+        dialog.add()
+        out["entry"] = app.config.schedule("一场全场")["sites"]
+        starts = app.monitor.edit_starts()
+        out["batches"] = list(starts.vars)
+        starts.vars["b2"].set("2026-12-20")
+        starts.save()
+        d = app.manage_schedules()
+        d.tree.selection_set("一场全场")
+        d.show()
+        d.v["name"].set("新全场")
+        d.site_rows.rows[1]["batch"].set("b3")
+        d.save()
+        out["saved"] = [r["batch"] for r in app.config.schedule("新全场")["sites"]]
+        out["starts"] = settings.load()["batch_starts"]
+        out["shown"] = app.monitor.starts_text.get()
+
+    gui.run_gui(autoclose_ms=300, on_ready=ready)
+    assert out["old"] == [("一场", "一场全场"), ("西区", "一场全场")] and out["auto"] == "二栋"
+    assert out["entry"] == [{"profile": "一场", "batch": "一场全场", "locations": "101"},
+                            {"profile": "一场", "batch": "b2", "locations": "二栋"},
+                            {"profile": "西区", "batch": "一场全场", "locations": "301"}]
+    assert out["batches"] == ["一场全场", "b2"]
+    assert out["saved"] == ["新全场", "b3", "新全场"]
+    assert out["starts"] == {"新全场": "2026-12-01", "新全场/b3": "2026-12-20"}
+    assert out["shown"] == "新全场 2026-12-01　b3 2026-12-20"
+
+
 @pytest.mark.skipif(not has_display(), reason="no display")
 def test_window_farm_task(appdata, monkeypatch):
     from tidypptsdd import schedule
@@ -395,8 +543,10 @@ def test_window_farm_task(appdata, monkeypatch):
 
     gui.run_gui(autoclose_ms=300, on_ready=ready)
     assert "一场 → 西区" in out["farm_text"]
-    assert out["rows"] == [{"profile": "一场", "locations": "101"}, {"profile": "西区", "locations": ""}]
-    assert out["entry"]["sites"] == [{"profile": "西区", "locations": "b2"}, {"profile": "一场", "locations": "101"}]
+    assert out["rows"] == [{"profile": "一场", "batch": "101", "locations": "101"},
+                           {"profile": "西区", "batch": "", "locations": ""}]
+    assert out["entry"]["sites"] == [{"profile": "西区", "batch": "b2", "locations": "b2"},
+                                     {"profile": "一场", "batch": "101", "locations": "101"}]
     assert out["column"] == "全场：一场"
     assert out["shown"] == out["entry"]["sites"]
     assert farmtask.is_farm_task(Config.load().schedule("一场全场"))
@@ -551,16 +701,61 @@ def test_batch_start_dates():
     s = {"farms": {"西区": "一场"}}
     assert batches.tasks_of("一场", config.schedules, s) == {"batch1": ["一区二栋", "301"], "batch2": ["202,203"]}
     assert batches.station_starts("一场", config, s) == ({}, [])
-    batches.set_dates({"batch1": "2026-12-01", "batch2": "2026-12-20", "batch3": "2026-11-01"}, s)
+    batches.set_dates("一场", {"batch1": "2026-12-01", "batch2": "2026-12-20"}, config.schedules, s)
+    batches.set_dates("二场", {"batch3": "2026-11-01"}, config.schedules, s)
     first, second = "2026-12-01", "2026-12-20"
     assert batches.station_starts("一场", config, s) == (
         {"201": [first], "202": [first, second], "301": [first], "203": [second]}, [])
     starts, problems = batches.station_starts("二场", config, s)
     assert starts == {} and "batch3" in problems[0]
-    batches.set_dates({"batch1": "", "batch2": second}, s)
-    assert batches.rename("batch2", "batch9", s) and not batches.rename("batch1", "batch8", s)
+    batches.set_dates("一场", {"batch1": "", "batch2": second}, config.schedules, s)
+    one, two, three = (config.schedule(f"batch{n}") for n in (1, 2, 3))
+    assert batches.follow(two, {**two, "name": "batch9"}, s, {"batch9": "batch2"})
+    assert not batches.follow(one, {**one, "name": "batch8"}, s, {"batch8": "batch1"})
     assert s["batch_starts"] == {"batch3": "2026-11-01", "batch9": second}
-    assert batches.rename("batch3", None, s) and s["batch_starts"] == {"batch9": second}
+    assert batches.follow(three, None, s) and s["batch_starts"] == {"batch9": second}
+
+
+def test_batches_of_one_farm_task():
+    """A row per batch: two at one site, and one in two sites; the dates stay with them."""
+    from tidypptsdd.config import Config
+
+    from tidyppt_station import batches, farmtask, runlog
+
+    def task(*rows, name="全场"):
+        return farmtask.make_entry(name, "08:37", "一场", [
+            {"profile": p, "batch": b, "locations": where} for p, b, where in rows], "edge")
+
+    old = task(("一场", "b1", "101-102"), ("一场", "b2", "103"), ("西区", "b2", "301"))
+    assert old["locations"] == "一场：b1（101-102）、b2（103）　西区：b2（301）"
+    s = {"farms": {"西区": "一场"}}
+    config = Config(schedules=[old, {"name": "b1", "profile": "二场", "locations": "501"}])   # b1 of another farm
+    batches.set_dates("一场", {"b1": "2026-12-01", "b2": "2026-12-20"}, config.schedules, s)
+    assert batches.of_farm("二场", config.schedules, s) == {}
+    assert batches.station_starts("一场", config, s)[0] == {
+        "101": ["2026-12-01"], "102": ["2026-12-01"], "103": ["2026-12-20"], "301": ["2026-12-20"]}
+    plan = runlog.tasks_now(config, s)
+    assert plan[0]["sites"] == {"一场": ["101", "102", "103"], "西区": ["301"]} and "batches" not in plan[1]
+    assert [(t["name"], t["task"], t["sites"]) for t in runlog.by_batch(plan)] == [
+        ("b1", "全场", {"一场": ["101", "102"]}), ("b2", "全场", {"一场": ["103"], "西区": ["301"]}),
+        ("b1", "b1", {"二场": ["501"]})]
+    # b2 is called b3 now, b1 is gone, and a new b2 starts without a date
+    new = task(("一场", "b3", "103"), ("西区", "b3", "301"), ("一场", "b2", "105"), name="新全场")
+    assert batches.follow(old, new, s, {"b3": "b2"})
+    assert batches.of_farm("一场", [new], s) == {"b3": "2026-12-20"} and len(s["batch_starts"]) == 1
+
+
+def test_farm_task_checks_its_batches():
+    from types import SimpleNamespace
+
+    from tidyppt_station import farmtask
+
+    config = SimpleNamespace(groups={}, profile=lambda name: SimpleNamespace(remembers_password=True))
+    rows = [{"profile": "一场", "batch": "b1", "locations": "101-103"}, {"profile": "西区", "batch": "b1", "locations": "101"}]
+    farmtask.check_entry(farmtask.make_entry("全场", "07:30", "一场", rows, "edge"), config)   # two sites: two stations
+    rows.append({"profile": "一场", "batch": "b2", "locations": "103"})
+    with pytest.raises(ValueError, match="103 写了两次.*b1.*b2"):
+        farmtask.check_entry(farmtask.make_entry("全场", "07:30", "一场", rows, "edge"), config)
 
 
 def test_scheduled_monitor_uses_the_batch_start_dates(appdata):
