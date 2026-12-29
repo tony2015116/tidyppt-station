@@ -27,12 +27,16 @@ from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import settings, theme, update
+from . import batches, settings, theme, update
 from .progress import ProgressTable
 
 TITLE = "测定站一站式软件"
 ALERTS, DOWNLOAD, MONITOR, SETTINGS = 0, 1, 2, 3
 PAGE = (14, 12, 14, 10)
+
+
+def short_text(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 def short_path(path: str, limit: int = 36) -> str:
@@ -180,6 +184,7 @@ class MonitorPanel(sdm_gui.App):
         self.v_end, self.v_time = tk.StringVar(value=s.get("end_date", "")), tk.StringVar(value=s["time"])
         self.farm = tk.StringVar(value=st.station["monitor_farm"])
         self.auto_text, self.sites_text, self.out_text = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.starts_text = tk.StringVar()
         self.status = tk.StringVar(value="选择场，然后点“运行监控”；下载完成后也会自动运行。")
         page = ttk.Frame(holder, padding=PAGE)
         page.pack(fill="both", expand=True)
@@ -261,6 +266,11 @@ class MonitorPanel(sdm_gui.App):
         ttk.Radiobutton(kinds, text="CSV", value="csv", variable=self.v_format).pack(side="left", padx=(8, 0))
         ttk.Label(grid, text="表格格式").grid(row=2, column=6, sticky="w", padx=(28, 8), pady=3)
         kinds.grid(row=2, column=7, columnspan=2, sticky="w")
+        ttk.Label(grid, text="开始测定日期").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=3)
+        starts = ttk.Frame(grid)
+        starts.grid(row=3, column=1, columnspan=8, sticky="w", pady=3)
+        ttk.Button(starts, text="按批次设置…", style="Small.TButton", command=self.edit_starts).pack(side="left")
+        ttk.Label(starts, textvariable=self.starts_text, style="Muted.TLabel").pack(side="left", padx=(10, 0))
         for var in (self.v_days, self.v_low, self.v_unid, self.v_drop, self.v_pigdrop, self.v_end):
             var.trace_add("write", lambda *_: self._draw_fold())
         self.settings_open = bool(self.station.station["monitor_settings_open"])
@@ -280,9 +290,21 @@ class MonitorPanel(sdm_gui.App):
         else:
             self.fields.pack_forget()
             end = self.v_end.get().strip()
+            n = len(batches.of_farm(self.farm.get(), self.station.config.schedules, self.station.station))
             self.fold_text.configure(
                 text=f"{self.v_days.get()} 天{'，到 ' + end if end else ''} · 低采食 {self.v_low.get()} kg/天 · "
-                     f"未识别 {self.v_unid.get()}% · 站下降 {self.v_drop.get()}% · 个体骤降 {self.v_pigdrop.get()}%")
+                     f"未识别 {self.v_unid.get()}% · 站下降 {self.v_drop.get()}% · 个体骤降 {self.v_pigdrop.get()}%"
+                     + (f" · {n} 批设了开始测定日期" if n else ""))
+
+    def edit_starts(self):
+        """开始测定日期 of each batch of this farm."""
+        from tkinter import messagebox
+
+        self.show_farm()
+        if not self.farm.get():
+            messagebox.showinfo("还没有站点", "请先在“设置”页签保存站点。", parent=self.root)
+            return None
+        return batches.BatchDates(self.station, self.farm.get(), self.show_farm)
 
     # ------------------------------------------------------------------ farm
     def show_farm(self, farm: str | None = None):
@@ -292,6 +314,8 @@ class MonitorPanel(sdm_gui.App):
         farm = farm or self.farm.get() or (names[0] if names else "")
         self.farm.set(farm)
         st.station["monitor_farm"] = farm
+        self.starts_text.set(short_text(batches.short_text(farm, st.config.schedules, st.station), 80))
+        self._draw_fold()
         root = st.data_root()
         if not farm or not root:
             self.v_data.set("")
@@ -335,7 +359,14 @@ class MonitorPanel(sdm_gui.App):
             self.q.put(("line", f"场“{self.farm.get()}”的原始数据里还没有数据文件（NonEmptyCSVs）。", "bad"))
             self.q.put(("done", False, None, None, 0, 0))
             return
-        super()._work({**s, "data": files})
+        starts, problems = batches.station_starts(self.farm.get(), st.config, st.station)
+        for line in problems:
+            self.q.put(("line", line, "warn"))
+        super()._work({**s, "data": files, "start_dates": starts})
+
+    @staticmethod
+    def _monitor_args(s: dict) -> dict:
+        return {**sdm_gui.App._monitor_args(s), "start_dates": s.get("start_dates")}
 
 
 class StationApp(sdd_gui.App):

@@ -97,7 +97,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
       <dl class="cols">
         <dt>① 读取数据</dt><dd>读了几个导出文件、多少条记录，测定站类型（NEDAP 或 FIRE）。</dd>
         <dt>② 整理数据</dt><dd>全部数据里有多少头猪、几台测定站、跨多少天，以及没读到耳标的访问占比。</dd>
-        <dt>③ 计算监控</dt><dd>监控窗口（从哪天到哪天）。括号里说明是否因为最后一天不完整而用了前一天，或是按截止日期回看。</dd>
+        <dt>③ 计算监控</dt><dd>监控窗口（从哪天到哪天）。括号里说明是否因为最后一天不完整而用了前一天，或是按截止日期回看，以及有几台测定站从开始测定日期算起。</dd>
         <dt>④ 写出报告</dt><dd>报告已保存，每台测定站 4 张图。</dd>
         <dt>⑤ 写出表格</dt><dd>Excel（或 CSV）已保存。</dd>
       </dl>
@@ -120,6 +120,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
     <li><b>默认</b>：数据的最后一天。如果最后一天的记录在 22:00 前就结束了（导出时这一天还没过完），改为监控前一天，运行信息和报告顶部会说明。</li>
     <li><b>截止日期</b>：在设置里填一个日期，就以那一天为最后一天回看历史，这时不提示“最新数据是 N 天前”。</li>
     <li><b>监控天数</b>（默认 7）：窗口的长度。“前几天平均”都是指窗口内最后一天之前的日子。</li>
+    <li><b>开始测定日期</b>（按批次设置）：一台测定站在这一天之前的数据不进入表格、图和警报，它的图从这一天开始；测定站页面的标题下写着“第 N 天”。还没到开始日期的测定站不监控，运行信息里会列出。</li>
   </ul>
 </div></section>
 
@@ -422,7 +423,7 @@ monitor_pig_days.csv  monitor_hours.csv</pre>
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.2.0 · tidyppt-station 0.3.2</span>
+  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.3.0 · tidyppt-station 0.3.3</span>
   <span><a href="index.html">使用说明</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 </body>

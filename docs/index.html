@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.2</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.3</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -122,7 +122,9 @@
         <li><b>离场猪名单…</b>：死亡、淘汰或转出的猪写进名单后不再报警。</li>
         <li>完成后“打开报告”看 <code>index.html</code>，“打开结果文件夹”找 <code>monitor.xlsx</code>。</li>
         <li><b>截止日期</b>留空 = 数据的最后一天；回看历史时填一个日期，如 <code>2025-01-10</code>。</li>
+        <li><b>开始测定日期</b>：点“按批次设置…”，给每个批次填开始测定的日期，批次就是定时下载任务的<b>名称</b>（如 batch1），每批建一个任务；之前的数据不监控。这样监控天数可以设得长一些，刚开始的批次前面也不会空很多天。留空 = 按监控天数全部监控；还没到日期的批次先不监控；定时下载后的自动监控同样生效。</li>
       </ul>
+      <figure><img class="shot" src="img/batch-starts.png" alt="开始测定日期窗口：每个批次一行，填日期" loading="lazy" width="800" height="260"><figcaption>开始测定日期：每个批次一行，留空 = 全部监控</figcaption></figure>
       <p>报告、Excel 表格、每种警报和每张图怎么看，见<a href="results.html"><b>监控结果解读</b></a>。</p>
     </div>
     <figure><img class="shot" src="img/monitor.png" alt="数据监控页签" loading="lazy" width="1080" height="760"><figcaption>数据监控：一场的两个站点今天都已下载，监控完成（示例数据）</figcaption></figure>
@@ -258,7 +260,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
     <tbody>
       <tr><td>config.json</td><td>站点、密码（Windows 加密）、分组、定时任务</td></tr>
       <tr><td>monitor.json</td><td>数据监控的设置</td></tr>
-      <tr><td>station.json</td><td>所属场、全场下载完自动监控</td></tr>
+      <tr><td>station.json</td><td>所属场、全场下载完自动监控、各批次的开始测定日期</td></tr>
       <tr><td>下载记录\</td><td>每个站点、每个定时任务最近一次下载完成的日期</td></tr>
       <tr><td>系统关注历史.csv</td><td>删除过的警报</td></tr>
       <tr><td>logs\</td><td>每次运行的日志</td></tr>
@@ -289,7 +291,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.2 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.3 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 

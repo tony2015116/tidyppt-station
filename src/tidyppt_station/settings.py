@@ -6,7 +6,7 @@ the way of tidypptsdd.exe or tidypptsdm.exe on the same computer:
 
 - %APPDATA%\\tidyppt-station\\config.json   sites, passwords, groups, tasks (tidypptsdd's format)
 - %APPDATA%\\tidyppt-station\\monitor.json  the settings of 数据监控 (tidypptsdm's format)
-- %APPDATA%\\tidyppt-station\\station.json  this program's own: 所属场, 下载完自动监控
+- %APPDATA%\\tidyppt-station\\station.json  this program's own: 所属场, 下载完自动监控, 开始测定日期
 - Windows Task Scheduler folder \\tidyppt-station
 
 On the first start the sites, groups and 系统关注 history of tidypptsdd and the
@@ -33,7 +33,8 @@ from pathlib import Path
 APP_NAME = "tidyppt-station"
 MODULE = "tidyppt_station"
 RAW, RESULTS = "原始数据", "监控结果"
-DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True}
+DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True,
+            "batch_starts": {}}
 
 
 def folder() -> Path:
@@ -274,11 +275,13 @@ class LogSink:
         pass
 
 
-def monitor_farm(root, farm: str, sites: list[str], s: dict, log) -> dict | None:
+def monitor_farm(root, farm: str, sites: list[str], s: dict, log, config=None) -> dict | None:
     """Run 数据监控 (settings of monitor.json) on all data of a farm; the lines go to
-    `log`. Returns run_zh's result (report, folder, ...) or None when it did not run."""
+    `log`. `config`: tidypptsdd's settings, for the 开始测定日期 of its tasks. Returns run_zh's result (report, folder, ...) or None when it did not run."""
     from tidypptsdm import gui as sdm_gui
     from tidypptsdm._zh import FileSink, TeeSink, open_log, run_zh
+
+    from . import batches
 
     files, clashes = farm_files(root, farm, sites, s)
     if clashes:
@@ -287,13 +290,16 @@ def monitor_farm(root, farm: str, sites: list[str], s: dict, log) -> dict | None
         log(f"数据监控：场“{farm}”的原始数据里还没有数据文件，不运行监控。")
         return None
     m = sdm_gui.load_settings()
+    starts, problems = batches.station_starts(farm, config, s) if config else ({}, [])
+    for line in problems:
+        log(line)
     out = results_folder(root, farm)
     log(f"开始数据监控：场“{farm}”，{len(files)} 个文件，结果写到 {out}")
     handle = open_log(out)  # tidypptsdm.log in the results folder, as tidypptsdm does
     sink = TeeSink(LogSink(log), FileSink(handle) if handle else None)
     try:
         args = sdm_gui.App._monitor_args({**sdm_gui.DEFAULTS, **m})
-        return run_zh(files, out, sink, format=m.get("format", "xlsx"), **args)
+        return run_zh(files, out, sink, format=m.get("format", "xlsx"), start_dates=starts, **args)
     except Exception as error:  # noqa: BLE001 - a scheduled run only leaves the log
         log(f"✗ 数据监控出错：{type(error).__name__}: {error}")
         return None
