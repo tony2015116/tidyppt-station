@@ -11,7 +11,7 @@ import threading
 from . import runlog, runstats, theme
 from .runstats import DOWNLOAD, MONITOR, NAMES, STATES
 
-COLORS = {"ok": "#35A866", "late": "#2F6FBF", "fail": "#B42318", "off": "#D5D9DD", None: "#FFFFFF"}
+COLORS = {"ok": "day_ok", "late": "day_late", "fail": "day_fail", "off": "day_off", None: "day_none"}     # in theme.C
 RANGES = ((7, "近7天"), (30, "近30天"), (90, "近90天"))
 ALL = "全部批次"
 TABLES = {
@@ -24,9 +24,12 @@ TABLES = {
 
 
 class DayCells:
-    """The days in numbers, and a cell for each day: 数据下载 above 数据监控, one legend for both."""
+    """数据下载 above 数据监控: a ring with the share of days that are complete, the days in
+    numbers under one legend, and a rounded cell for each day."""
 
-    LEFT, TOP, ROW, CELL = 356, 24, 44, 36
+    LEFT, TOP, ROW, CELL, COLUMN = 388, 30, 58, 34, 58
+    HEIGHT = TOP + 2 * ROW + 2
+    NUMBERS = 146
 
     def __init__(self, parent, on_pick):
         import tkinter as tk
@@ -34,72 +37,116 @@ class DayCells:
 
         self.canvas = tk.Canvas(parent, bg=theme.C["page"], highlightthickness=0)
         self.scale = float(self.canvas.tk.call("tk", "scaling")) / (96 / 72)
-        self.canvas.configure(height=round(130 * self.scale))
+        self.canvas.configure(height=round(self.HEIGHT * self.scale))
         family = font.nametofont("TkDefaultFont", root=self.canvas).actual("family")
-        self.fonts = {"text": (family, 9), "bold": (family, 9, "bold"), "title": (family, 10, "bold"),
-                      "number": (family, 16, "bold")}
+        self.fonts = {"text": (family, 9), "small": (family, 8), "bold": (family, 9, "bold"),
+                      "tiny": (family, 8, "bold"), "title": (family, 10, "bold"), "number": (family, 15, "bold")}
+        self.images: dict = {}
         self.result: runstats.Result | None = None
-        self.picked, self.on_pick = "", on_pick
+        self.picked, self.over, self.on_pick = "", None, on_pick
         self.canvas.bind("<Configure>", lambda e: self.draw())
         self.canvas.bind("<Button-1>", self.click)
-        self.canvas.bind("<Motion>", lambda e: self.canvas.configure(cursor="hand2" if self.day_at(e) else ""))
+        self.canvas.bind("<Motion>", self.move)
+        self.canvas.bind("<Leave>", lambda e: self.tell(None))
 
-    def text(self, x, y, text, font="text", color="text", anchor="w"):
+    def text(self, x, y, text, font="text", color="text", anchor="w", **options):
         return self.canvas.create_text(x * self.scale, y * self.scale, text=text, font=self.fonts[font],
-                                       fill=theme.C[color], anchor=anchor)
+                                       fill=theme.C[color], anchor=anchor, **options)
 
-    def box(self, x0, y0, x1, y1, **options):
-        return self.canvas.create_rectangle(*(v * self.scale for v in (x0, y0, x1, y1)), **options)
+    def image(self, x, y, make, *args):
+        """An image drawn once by theme.rounded or theme.ring, at its upper left corner."""
+        key = (make.__name__, str(args))
+        if key not in self.images:
+            self.images[key] = make(self.canvas, *args)
+        self.canvas.create_image(round(x * self.scale), round(y * self.scale), image=self.images[key], anchor="nw")
+
+    def pill(self, x0, y0, x1, y1, color: str, radius: float = 4):
+        w, h = (max(1, round(b * self.scale) - round(a * self.scale)) for a, b in ((x0, x1), (y0, y1)))
+        self.image(x0, y0, theme.rounded, w, h, radius * self.scale, theme.C[color], theme.C["page"])
 
     def step(self) -> float:
         width = self.canvas.winfo_width() / self.scale - self.LEFT
         return min(48.0, width / max(1, len(self.result.days)))
 
-    def day_at(self, event) -> str:
-        if not self.result or not self.TOP <= event.y / self.scale <= self.TOP + self.ROW + self.CELL:
-            return ""
+    def cell_at(self, event) -> tuple[int, str] | None:
+        y = event.y / self.scale - self.TOP
+        if not self.result or not 0 <= y <= self.ROW + self.CELL:
+            return None
         i = int((event.x / self.scale - self.LEFT) // self.step())
-        return self.result.days[i].day if 0 <= i < len(self.result.days) else ""
+        return (i, DOWNLOAD if y < (self.ROW + self.CELL) / 2 else MONITOR) if 0 <= i < len(self.result.days) else None
 
     def click(self, event):
-        if day := self.day_at(event):
+        if cell := self.cell_at(event):
+            day = self.result.days[cell[0]].day
             self.on_pick("" if day == self.picked else day)
+
+    def move(self, event):
+        self.tell(self.cell_at(event))
+        self.canvas.configure(cursor="hand2" if self.over else "")
+
+    def tell(self, cell):
+        """The day under the mouse in words, above the cells."""
+        self.over = cell
+        self.canvas.delete("tell")
+        if not self.result or not self.result.days:
+            return
+        days, right = self.result.days, self.canvas.winfo_width() / self.scale - 2
+        if cell:
+            day, kind = days[cell[0]], cell[1]
+            state = day.download if kind == DOWNLOAD else day.monitor
+            week = "一二三四五六日"[dt.date.fromisoformat(day.day).weekday()]
+            self.text(right, 10, f"{runstats.short(day.day)} 周{week}　{kind}：{NAMES[state] or '没有记录'}", "bold",
+                      anchor="e", tags="tell")
+        else:
+            self.text(right, 10, f"{runstats.short(days[0].day)} 至 {runstats.short(days[-1].day)}", color="muted",
+                      anchor="e", tags="tell")
 
     def draw(self):
         self.canvas.delete("all")
         if not self.result or self.canvas.winfo_width() < 2:
             return
-        days, step = self.result.days, self.step()
+        C, days, step = theme.C, self.result.days, self.step()
         for j, state in enumerate(STATES):
-            x = 76 + 68 * j
-            self.box(x, 6, x + 10, 16, fill=COLORS[state], width=0)
-            self.text(x + 14, 11, NAMES[state], color="label")
-        gap = 1 if step > 6 else 0.5
+            x = self.NUMBERS + self.COLUMN * j
+            self.pill(x, 6, x + 9, 15, COLORS[state], 4.5)
+            self.text(x + 13, 10, NAMES[state], "small", "label")
+        gap = 1.5 if step > 12 else 1 if step > 6 else 0.5
         for r, kind in enumerate((DOWNLOAD, MONITOR)):
             y, count = self.TOP + r * self.ROW, self.result.count(kind)
-            self.text(0, y + 18, kind, "title")
+            known, middle = sum(count[s] for s in STATES), y + self.CELL / 2
+            n = round(44 * self.scale)
+            self.image(0, middle - 22, theme.ring, n, 5 * self.scale, [(count[s], C[COLORS[s]]) for s in STATES],
+                       C["day_none"], C["page"])
+            share = (count["ok"] + count["late"]) / known if known else None
+            self.text(22, middle, "–" if share is None else f"{int(100 * share)}%",
+                      "tiny" if share == 1 else "bold", anchor="center")
+            self.text(54, middle - 8, kind, "title")
+            self.text(54, middle + 10, "数据齐的天数" if kind == DOWNLOAD else "监控过的天数", "small", "muted")
             for j, state in enumerate(STATES):
-                number = self.text(76 + 68 * j, y + 17, str(count[state]), "number")
-                self.text(self.canvas.bbox(number)[2] / self.scale + 2, y + 20, "天", color="muted")
+                x = self.NUMBERS + self.COLUMN * j
+                number = self.text(x, middle, str(count[state]), "number", "text" if count[state] else "faint")
+                self.text(self.canvas.bbox(number)[2] / self.scale + 2, middle + 3, "天", "small", "muted")
             for i, day in enumerate(days):
                 state, x = day.download if kind == DOWNLOAD else day.monitor, self.LEFT + i * step
-                self.box(x + gap, y, x + step - gap, y + self.CELL, fill=COLORS[state],
-                         outline=theme.C["border"] if state is None else COLORS[state])
-        y = self.TOP + self.ROW + self.CELL
+                x0, x1 = x + gap, x + step - gap
+                if day.day == self.picked:
+                    self.pill(x0 - 2, y - 3, x1 + 2, y + self.CELL + 3, "text", 6)
+                    self.pill(x0, y - 1, x1, y + self.CELL + 1, COLORS[state], 4)
+                else:
+                    self.pill(x0, y, x1, y + self.CELL, COLORS[state], 4)
+        y = self.TOP + self.ROW + self.CELL + 17
         every = 1 if len(days) <= 7 else 7 if len(days) <= 31 else 14
         marked = next((i for i, d in enumerate(days) if d.day == self.picked), None)
         today = len(days) - 1
         for i, day in enumerate(days):
             x = self.LEFT + (i + 0.5) * step
             if i == marked and i != today:
-                self.text(x, y + 16, runstats.short(day.day), "bold", anchor="center")
+                self.text(x, y, runstats.short(day.day), "bold", anchor="center")
             elif i == today:
-                self.text(x, y + 16, "今天", "bold", anchor="center" if step > 26 else "e")
+                self.text(x if step > 26 else x + step / 2, y, "今天", "bold", anchor="center" if step > 26 else "e")
             elif (today - i) % every == 0 and (marked is None or abs(i - marked) * step > 44):
-                self.text(x, y + 16, runstats.short(day.day), color="muted", anchor="center")
-        if marked is not None:
-            x = self.LEFT + marked * step
-            self.box(x - 1, self.TOP - 2, x + step + 1, y + 2, outline=theme.C["text"], width=max(2, round(2 * self.scale)))
+                self.text(x, y, runstats.short(day.day), color="muted", anchor="center")
+        self.tell(self.over if self.over and self.over[0] < len(days) else None)
 
 
 class StatsPage:
@@ -169,8 +216,8 @@ class StatsPage:
             tree.configure(yscrollcommand=scroll.set)
             scroll.pack(side="right", fill="y")
             tree.pack(side="left", fill="both", expand=True)
-            tree.tag_configure("fail", foreground=theme.BAD, background="#FDE8E7")
-            tree.tag_configure("off", foreground=theme.C["muted"], background="#F1F2F4")
+            tree.tag_configure("fail", foreground=theme.C["bad"], background=theme.C["bad_bg"])
+            tree.tag_configure("off", foreground=theme.C["muted"], background=theme.C["off_bg"])
             tree.bind("<<TreeviewSelect>>", lambda e: self.selected())
         self.rows: dict[str, runstats.Row] = {}
         self.mark_days()
@@ -296,7 +343,7 @@ class StatsPage:
                 self.head_text.set("数据都齐了")
             else:
                 self.head_text.set("还没有运行记录")
-        self.head_label.configure(foreground=theme.BAD if missing and not self.day else theme.C["accent"])
+        self.head_label.configure(foreground=theme.C["bad"] if missing and not self.day else theme.C["accent"])
 
     # ------------------------------------------------------------------ buttons
     def chosen(self) -> list[runstats.Row]:

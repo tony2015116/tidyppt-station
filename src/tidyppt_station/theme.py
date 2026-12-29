@@ -1,4 +1,4 @@
-"""The look of the window: light grey frame, white pages, green accent, as in yingzi-downloader.
+"""The look of the window, light or dark: plain pages, green accent, as in yingzi-downloader.
 
 ttk's clam theme is used on Windows too: the native theme does not take colours.
 """
@@ -7,21 +7,146 @@ from __future__ import annotations
 
 import sys
 
-C = {
-    "window": "#E2E5E8", "page": "#FFFFFF", "head": "#F6F7F8", "border": "#DDE1E5", "line": "#C9CED3",
+LIGHT = {
+    "window": "#FFFFFF", "page": "#FFFFFF", "head": "#F6F7F8", "border": "#E1E5E8", "line": "#C9CED3",
     "text": "#1F2328", "label": "#4B5560", "muted": "#5B6570", "faint": "#A7ADB3",
-    "accent": "#0F7A3C", "accent_hover": "#0A6431", "accent_soft": "#EAF5EE",
-    "strip": "#F4F8F5", "strip_border": "#D3E6D9", "dark": "#1F2328", "dark_hover": "#3A4048",
-    "select": "#D9EFE1", "disabled": "#F3F4F5", "trough": "#E3E6E9",
-    "log": "#FAFBFB", "log_time": "#8A939C", "warn_bg": "#FFF4D6",
+    "accent": "#0F7A3C", "accent_hover": "#0A6431", "accent_soft": "#EAF5EE", "accent_soft_hover": "#DDF0E4",
+    "fill": "#0F7A3C", "strip": "#F4F8F5", "strip_border": "#D3E6D9", "strip_line": "#C3C9CF",
+    "dark": "#1F2328", "dark_hover": "#3A4048", "on_dark": "#FFFFFF", "off_button": "#B9C2BC", "on_off": "#FFFFFF",
+    "hover": "#F3F5F6", "pressed": "#E9ECEE", "head_hover": "#EEF0F2", "small_border": "#D6DADE",
+    "select": "#D9EFE1", "disabled": "#F3F4F5", "trough": "#E3E6E9", "grip": "#CFD5DA", "grip_hover": "#B4BCC3",
+    "log": "#FAFBFB", "log_time": "#8A939C", "warn_bg": "#FFF4D6", "bad_bg": "#FDECEA", "off_bg": "#F3F5F6",
+    "ok_bg": "#E8F5EC", "empty": "#7A5D00", "empty_bg": "#FBF6E2", "retry_bg": "#E8F2F6",
+    "ok": "#0F7A3C", "warn": "#9A5B00", "bad": "#B42318", "info": "#1F6F8B",
+    "check_off": "#D0D4D8", "check_on_off": "#A9CDB6",
+    "day_ok": "#2FA765", "day_late": "#3B78D8", "day_fail": "#D64545", "day_off": "#C3CAD1", "day_none": "#F0F2F4",
 }
-OK, WARN, BAD, HEAD = "#0F7A3C", "#9A5B00", "#B42318", "#1F6F8B"
-LOG_COLORS = {"ok": OK, "empty": "#7A5D00", "fail": BAD, "alert": WARN, "warn": WARN, "bad": BAD, "head": HEAD,
-              "info": C["text"], "step": C["label"], "prog": C["muted"], "time": C["log_time"]}
-CHECKS = {  # checked, fill, border
-    "off": (False, "#FFFFFF", "#A7ADB3"), "hover": (False, "#FFFFFF", OK), "on": (True, OK, OK),
-    "off_disabled": (False, "#F3F4F5", "#D0D4D8"), "on_disabled": (True, "#A9CDB6", "#A9CDB6"),
+DARK = {
+    "window": "#1B1F23", "page": "#1B1F23", "head": "#252A2F", "border": "#343B42", "line": "#48515A",
+    "text": "#E6E9EC", "label": "#BAC2C9", "muted": "#9AA4AD", "faint": "#69737C",
+    "accent": "#56C988", "accent_hover": "#2E9A60", "accent_soft": "#1F3A2C", "accent_soft_hover": "#264735",
+    "fill": "#26834F", "strip": "#1F2B26", "strip_border": "#2F4539", "strip_line": "#4A5650",
+    "dark": "#E6E9EC", "dark_hover": "#FFFFFF", "on_dark": "#1B1F23", "off_button": "#343B42", "on_off": "#7C868F",
+    "hover": "#2B3137", "pressed": "#343B42", "head_hover": "#2E343A", "small_border": "#434B53",
+    "select": "#28483A", "disabled": "#22272B", "trough": "#30363C", "grip": "#48515A", "grip_hover": "#5E6872",
+    "log": "#171A1D", "log_time": "#7C868F", "warn_bg": "#3A3018", "bad_bg": "#3B2526", "off_bg": "#262B30",
+    "ok_bg": "#1D3327", "empty": "#D8BE6A", "empty_bg": "#332E1D", "retry_bg": "#1F3038",
+    "ok": "#56C988", "warn": "#E5B65C", "bad": "#F28B82", "info": "#7DC3DE",
+    "check_off": "#3A4148", "check_on_off": "#3E6650",
+    "day_ok": "#3DB270", "day_late": "#5A93E8", "day_fail": "#E0605A", "day_off": "#59636D", "day_none": "#272D32",
 }
+LOOKS = {"light": LIGHT, "dark": DARK}
+C = dict(LIGHT)         # the colours in use; use() changes them in place
+LOG_COLORS = {"ok": "ok", "empty": "empty", "fail": "bad", "alert": "warn", "warn": "warn", "bad": "bad",
+              "head": "info", "info": "text", "step": "label", "prog": "muted", "time": "log_time"}    # keys of C
+CHECKS = {  # checked, fill, border: keys of C
+    "off": (False, "page", "faint"), "hover": (False, "page", "ok"), "on": (True, "fill", "fill"),
+    "off_disabled": (False, "disabled", "check_off"), "on_disabled": (True, "check_on_off", "check_on_off"),
+}
+# Colours written in the windows of tidypptsdd and tidypptsdm, and what they are here.
+FOREIGN = {"#c42b1c": "bad", "#0f7b0f": "ok", "#8a8a8a": "muted", "#9a6700": "warn", "#1c1c1c": "text",
+           "#666666": "muted", "#667085": "muted", "#005fb8": "accent", "#fafafa": "log", "#d9d9d9": "border",
+           "#e5e5e5": "border", "#d0d0d0": "line"}
+# Several keys can have one colour. A widget with that colour gets the first of these that fits.
+FIRST = ("page", "text", "ok", "border", "head", "disabled")
+
+
+# ---------------------------------------------------------------- light and dark
+
+def system_look() -> str:
+    """The look that Windows asks programs to have."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"
+    except (ImportError, OSError):
+        return "light"
+
+
+def use(look: str) -> None:
+    C.update(LOOKS[look])
+
+
+def is_dark() -> bool:
+    return C["page"] == DARK["page"]
+
+
+def switch(root, look: str) -> None:
+    """Change the look of the open windows."""
+    use(look)
+    apply(root)
+    recolor(root)
+
+
+def _known() -> dict[str, str]:
+    """Every colour that a widget may have now -> its key in C."""
+    known = dict(FOREIGN)
+    for keys in (list(LIGHT), FIRST):
+        for palette in LOOKS.values():
+            for key in reversed(keys):
+                known[palette[key].lower()] = key
+    return known
+
+
+def recolor(widget, known: dict | None = None) -> None:
+    """Give a window and all that is in it the colours in use. ttk styles follow by themselves;
+    this is for the rest: tk widgets, tags, and labels with a colour of their own."""
+    import tkinter as tk
+
+    known = known or _known()
+
+    def now(value):
+        key = known.get(str(value).lower())
+        return C[key] if key else None
+
+    def change(options, configure):
+        new = {name: color for name, value in options if (color := now(value))}
+        if new:
+            configure(**new)
+
+    kind = widget.winfo_class()
+    try:
+        if kind in ("Tk", "Toplevel"):
+            widget.configure(bg=C["window"])
+            title_bar(widget)
+        elif kind in ("Frame", "Canvas", "Text", "Listbox", "TLabel"):
+            names = ("foreground",) if kind == "TLabel" else (
+                "background", "foreground", "highlightbackground", "highlightcolor", "selectbackground",
+                "selectforeground", "insertbackground")
+            has = set(widget.keys())
+            change([(n, widget.cget(n)) for n in names if n in has], widget.configure)
+        if kind in ("Text", "Treeview"):
+            tags = widget.tag_names() if kind == "Text" else widget.tk.splitlist(widget.tk.call(widget, "tag", "names"))
+            query = widget.tag_cget if kind == "Text" else widget.tag_configure
+            for tag in tags:
+                change([(n, query(tag, n)) for n in ("foreground", "background")],
+                       lambda tag=tag, **new: widget.tag_configure(tag, **new))
+        elif kind == "TCombobox" and widget.tk.getboolean(widget.tk.call("winfo", "exists", f"{widget}.popdown")):
+            widget.tk.call(f"{widget}.popdown.f.l", "configure", "-background", C["page"], "-foreground", C["text"],
+                           "-selectbackground", C["select"], "-selectforeground", C["text"])
+    except tk.TclError:     # the widget is being closed
+        return
+    for child in list(widget.children.values()):    # not winfo_children(): it fails on an opened Combobox
+        recolor(child, known)
+
+
+def title_bar(window) -> None:
+    """The title bar of Windows 10 and 11 in the same look."""
+    if not sys.platform.startswith("win"):
+        return
+    import ctypes
+
+    try:
+        window.update_idletasks()
+        handle = ctypes.c_void_p(ctypes.windll.user32.GetParent(ctypes.c_void_p(window.winfo_id())))
+        on = ctypes.c_int(is_dark())
+        for attribute in (20, 19):      # 19 before Windows 10 20H1
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, attribute, ctypes.byref(on), 4) == 0:
+                break
+    except (AttributeError, OSError):
+        pass
 
 
 def _mix(a: str, b: str, part: float) -> str:
@@ -61,7 +186,8 @@ def draw_check(image, n: int, checked: bool, fill: str, border: str, gap: int) -
 
 
 def apply(root) -> tuple[tuple, tuple]:
-    """Fonts, colours and styles for the window and its dialogs. Returns (base font, mono font)."""
+    """Fonts, colours and styles for the window and its dialogs; again after use().
+    Returns (base font, mono font)."""
     import tkinter as tk
     from tkinter import font as tkfont
     from tkinter import ttk
@@ -81,34 +207,43 @@ def apply(root) -> tuple[tuple, tuple]:
     style.theme_use("clam")
     page, line, text, accent = C["page"], C["line"], C["text"], C["accent"]
     root.configure(bg=C["window"])
-    for option, value in (("font", base), ("selectBackground", C["select"]), ("selectForeground", text)):
+    for option, value in (("font", base), ("background", page), ("foreground", text), ("selectBackground", C["select"]), ("selectForeground", text)):
         root.option_add(f"*TCombobox*Listbox.{option}", value)
+    for kind, color in (("Toplevel", "window"), ("Text", "page"), ("Listbox", "page"), ("Canvas", "page")):
+        root.option_add(f"*{kind}.background", C[color])
+        if kind in ("Text", "Listbox"):
+            root.option_add(f"*{kind}.foreground", text)
+            root.option_add(f"*{kind}.selectBackground", C["select"])
+            root.option_add(f"*{kind}.selectForeground", text)
+    root.option_add("*Text.insertBackground", text)
+    root.bind_class("Toplevel", "<Map>", lambda e: recolor(e.widget))      # the dialogs of tidypptsdd and tidypptsdm
     style.configure(".", font=base, background=page, foreground=text, bordercolor=line, lightcolor=page,
                     darkcolor=page, troughcolor=C["trough"], focuscolor=accent, selectbackground=C["select"],
                     selectforeground=text, fieldbackground=page, insertcolor=text, arrowcolor=C["muted"])
     style.configure("Window.TFrame", background=C["window"])
 
     # buttons: white with a thin border; one dark main button on each page
-    style.configure("TButton", padding=(10, 4), relief="solid")
-    style.map("TButton", background=[("disabled", C["disabled"]), ("pressed", "#E9ECEE"), ("active", "#F3F5F6")],
+    style.configure("TButton", padding=(10, 4), relief="raised", borderwidth=1)
+    style.map("TButton", background=[("disabled", C["disabled"]), ("pressed", C["pressed"]), ("active", C["hover"])],
               foreground=[("disabled", C["faint"])], bordercolor=[("focus", accent)])
-    for name, color, hover in (("Accent.TButton", accent, C["accent_hover"]),
+    for name, color, hover in (("Accent.TButton", C["fill"], C["accent_hover"]),
                                ("Main.TButton", C["dark"], C["dark_hover"])):
-        style.configure(name, background=color, foreground="#FFFFFF", bordercolor=color, lightcolor=color,
+        style.configure(name, background=color, foreground=C["on_dark"] if name == "Main.TButton" else "#FFFFFF", bordercolor=color, lightcolor=color,
                         darkcolor=color, font=bold, padding=(14, 5) if name == "Main.TButton" else (12, 4))
-        states = [("disabled", "#B9C2BC"), ("pressed", hover), ("active", hover)]
+        states = [("disabled", C["off_button"]), ("pressed", hover), ("active", hover)]
         style.map(name, background=states, bordercolor=states, lightcolor=states, darkcolor=states,
-                  foreground=[("disabled", "#FFFFFF")])
-    style.configure("Small.TButton", padding=(8, 1), width=-4, bordercolor="#D6DADE")
+                  foreground=[("disabled", C["on_off"])])
+    style.configure("Small.TButton", padding=(8, 1), width=-4, bordercolor=C["small_border"])
     style.configure("SmallOn.TButton", padding=(8, 1), width=-4, foreground=accent, background=C["accent_soft"],
                     bordercolor=accent, lightcolor=C["accent_soft"], darkcolor=C["accent_soft"], font=bold)
-    style.map("SmallOn.TButton", background=[("active", "#DDF0E4")])
+    style.map("SmallOn.TButton", background=[("active", C["accent_soft_hover"])])
 
     # check boxes, radio buttons, fields
     n = 15
-    root.check_images = {key: tk.PhotoImage(master=root) for key in CHECKS}  # Tk does not keep them
+    if not hasattr(root, "check_images"):       # kept: Tk does not, and the style goes on using them
+        root.check_images = {key: tk.PhotoImage(master=root) for key in CHECKS}
     for key, (checked, fill, border) in CHECKS.items():
-        draw_check(root.check_images[key], n, checked, fill, border, gap=5)
+        draw_check(root.check_images[key], n, checked, C[fill], C[border], gap=5)
     img = root.check_images
     if "Station.indicator" not in style.element_names():
         style.element_create("Station.indicator", "image", img["off"],
@@ -119,8 +254,8 @@ def apply(root) -> tuple[tuple, tuple]:
         ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
             ("Checkbutton.label", {"sticky": "nswe"})]})]})])
     style.configure("TCheckbutton", padding=(0, 2, 4, 2))
-    style.configure("TRadiobutton", indicatorbackground=page, indicatorforeground=accent, upperbordercolor=line,
-                    lowerbordercolor=line)
+    style.configure("TRadiobutton", indicatorbackground=page, indicatorforeground=accent, upperbordercolor=C["faint"],
+                    lowerbordercolor=C["faint"])
     for name in ("TCheckbutton", "TRadiobutton"):
         style.map(name, background=[("active", page)], foreground=[("disabled", C["faint"])])
     for name in ("TEntry", "TCombobox"):
@@ -131,40 +266,47 @@ def apply(root) -> tuple[tuple, tuple]:
 
     # tabs: the pages of the window (Main) and the tables inside 系统关注
     window, head, border = C["window"], C["head"], C["border"]
-    style.configure("Main.TNotebook", background=window, bordercolor=window, lightcolor=window, darkcolor=window,
-                    tabmargins=(8, 6, 8, 0))
-    style.configure("Main.TNotebook.Tab", padding=(22, 7), font=title, background=window, foreground=C["label"],
-                    bordercolor=window, lightcolor=window)
-    style.map("Main.TNotebook.Tab", background=[("selected", page)], foreground=[("selected", text)],
-              bordercolor=[("selected", page)], lightcolor=[("selected", page)], padding=[("selected", (22, 7))],
-              expand=[("selected", (0, 0, 0, 0))])
-    style.configure("TNotebook", background=head, bordercolor=border, darkcolor=border, tabmargins=(4, 4, 4, 0))
+    style.configure("Main.TNotebook", background=page, bordercolor=page, lightcolor=page, darkcolor=page,
+                    tabmargins=0, borderwidth=0, padding=0)
+    style.layout("Main.TNotebook.Tab", [])      # the pages are chosen in the bar at the top (NavBar)
+    style.layout("Main.TNotebook", [("Notebook.client", {"sticky": "nswe"})])
+    style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+    for way, side in (("Vertical", "ns"), ("Horizontal", "ew")):       # a thin bar without arrows
+        style.layout(f"{way}.TScrollbar", [(f"{way}.Scrollbar.trough", {"sticky": side, "children": [
+            (f"{way}.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    style.configure("Nav.TLabel", foreground=C["muted"], padding=(14, 8, 14, 7))
+    style.configure("NavOn.TLabel", font=bold, foreground=text, padding=(14, 8, 14, 7))
+    style.configure("NavLink.TLabel", foreground=C["muted"], padding=(9, 8, 9, 7))
+    style.configure("TNotebook", background=page, bordercolor=border, darkcolor=border, tabmargins=(4, 4, 4, 0))
     style.configure("TNotebook.Tab", padding=(16, 6), background=head, foreground=C["label"], bordercolor=border,
                     lightcolor=head)
     style.map("TNotebook.Tab", background=[("selected", page)], foreground=[("selected", accent)],
               lightcolor=[("selected", page)], padding=[("selected", (16, 6))])
 
     style.configure("TLabelframe", bordercolor=border, relief="solid")
-    style.configure("Treeview", rowheight=26, bordercolor=border)
+    style.configure("Treeview", rowheight=26, bordercolor=border, background=page, fieldbackground=page, foreground=text)
+    for name in ("Cell", "Treeview.Cell"):
+        style.configure(name, padding=(6, 0))
     style.map("Treeview", background=[("selected", C["select"])], foreground=[("selected", text)])
     style.configure("Treeview.Heading", font=bold, background=head, foreground=C["label"], bordercolor=border,
                     lightcolor=head, darkcolor=border, relief="flat", padding=(6, 5))
-    style.map("Treeview.Heading", background=[("active", "#EEF0F2")])
-    grip = C["trough"]
-    style.configure("TScrollbar", background=grip, troughcolor=head, bordercolor=head, lightcolor=grip,
+    style.map("Treeview.Heading", background=[("active", C["head_hover"])])
+    grip = C["grip"]
+    style.configure("TScrollbar", background=grip, troughcolor=page, bordercolor=page, lightcolor=grip,
                     darkcolor=grip, gripcount=0)
-    style.map("TScrollbar", background=[("active", "#D3D8DC")])
-    style.configure("Horizontal.TProgressbar", background=accent, bordercolor=grip, lightcolor=accent,
-                    darkcolor=accent, thickness=8)
+    style.map("TScrollbar", background=[("active", C["grip_hover"]), ("disabled", page)],
+              lightcolor=[("disabled", page)], darkcolor=[("disabled", page)])
+    style.configure("Horizontal.TProgressbar", background=C["fill"], bordercolor=C["trough"], lightcolor=C["fill"],
+                    darkcolor=C["fill"], thickness=8)
 
     # labels; Muted, Hint, Section and Alert are also used by the dialogs of tidypptsdd
     for name, options in {
         "Muted": dict(foreground=C["muted"]), "Hint": dict(foreground=accent), "Section": dict(font=title),
         "Strong": dict(foreground=accent, font=bold),
-        "Alert": dict(foreground=WARN, background=C["warn_bg"], padding=(12, 7)),
+        "Alert": dict(foreground=C["warn"], background=C["warn_bg"], padding=(12, 7)),
         "Strip": dict(background=C["strip"]), "StripMuted": dict(background=C["strip"], foreground=C["muted"]),
         "StripOk": dict(background=C["strip"], foreground=accent),
-        "StripLine": dict(background=C["strip"], foreground="#C3C9CF"),
+        "StripLine": dict(background=C["strip"], foreground=C["strip_line"]),
         "StripLink": dict(background=C["strip"], foreground=accent, font=bold),
         "LogTitle": dict(background=C["log"], font=bold), "LogLink": dict(background=C["log"], foreground=C["muted"]),
         "LogLine": dict(background=C["log"], font=(mono, size)),
@@ -193,6 +335,98 @@ def boxed(parent, style: str = "TFrame", color: str = "page", border: str = "bor
     inner = ttk.Frame(outer, style=style, padding=padding)
     inner.pack(fill="both", expand=True)
     return outer, inner
+
+
+class NavBar:
+    """The pages of a notebook in one thin line, the open one underlined; links on the right."""
+
+    def __init__(self, parent, tabs):
+        import tkinter as tk
+        from tkinter import ttk
+
+        self.ttk, self.tabs, self.items = ttk, tabs, []
+        self.frame = ttk.Frame(parent)
+        tk.Frame(self.frame, bg=C["border"], height=1).pack(side="bottom", fill="x")
+        self.row = ttk.Frame(self.frame, padding=(6, 0))
+        self.row.pack(fill="x")
+        for i, tab in enumerate(tabs.tabs()):
+            holder = ttk.Frame(self.row)
+            holder.pack(side="left")
+            label = ttk.Label(holder, text=tabs.tab(tab, "text"), style="Nav.TLabel", cursor="hand2")
+            label.pack()
+            label.bind("<Button-1>", lambda e, i=i: tabs.select(i))
+            mark = tk.Frame(holder, bg=C["page"], height=2)
+            mark.pack(fill="x", padx=12)
+            self.items.append((label, mark))
+        tabs.enable_traversal()     # Ctrl+Tab
+        tabs.bind("<<NotebookTabChanged>>", lambda e: self.show(), add="+")
+
+    def show(self):
+        current = self.tabs.index("current")
+        for i, (label, mark) in enumerate(self.items):
+            label.configure(style="NavOn.TLabel" if i == current else "Nav.TLabel")
+            mark.configure(bg=C["accent"] if i == current else C["page"])
+
+    def link(self, text: str, command):
+        label = self.ttk.Label(self.row, text=text, style="NavLink.TLabel", cursor="hand2")
+        label.pack(side="right")
+        label.bind("<Button-1>", lambda e: command())
+        return label
+
+
+def _paint(master, w: int, h: int, color_at):
+    """An image from color_at(x, y) -> a colour; each pixel is the mean of 3 x 3 points."""
+    import tkinter as tk
+
+    points, cache = (1 / 6, 0.5, 5 / 6), {}
+    rows = []
+    for j in range(h):
+        row = []
+        for i in range(w):
+            colors = [color_at(i + a, j + b) for b in points for a in points]
+            key = tuple(colors)
+            if key not in cache:
+                parts = [[int(c[k:k + 2], 16) for c in colors] for k in (1, 3, 5)]
+                cache[key] = "#%02x%02x%02x" % tuple(round(sum(p) / 9) for p in parts)
+            row.append(cache[key])
+        rows.append("{" + " ".join(row) + "}")
+    image = tk.PhotoImage(master=master, width=w, height=h)
+    image.put(" ".join(rows), to=(0, 0))
+    return image
+
+
+def rounded(master, w: int, h: int, r: float, fill: str, ground: str):
+    """A filled rectangle with smooth round corners."""
+    r = min(r, w / 2, h / 2)
+
+    def color(x, y):
+        dx, dy = max(r - x, x - (w - r), 0), max(r - y, y - (h - r), 0)
+        return fill if dx * dx + dy * dy <= r * r else ground
+    return _paint(master, w, h, color)
+
+
+def ring(master, n: int, thick: float, parts: list[tuple[float, str]], rest: str, ground: str):
+    """A ring of n pixels whose parts (value, colour) start at the top, with small gaps between them."""
+    import math
+
+    total = sum(v for v, _ in parts)
+    shown = [(v, c) for v, c in parts if v]
+    gap = 0.0 if len(shown) < 2 else 2.0 / (n / 2)
+
+    def color(x, y):
+        dx, dy = x - n / 2, y - n / 2
+        d = math.hypot(dx, dy)
+        if not n / 2 - thick <= d <= n / 2:
+            return ground
+        if not total:
+            return rest
+        at, end = math.atan2(dx, -dy) % (2 * math.pi), 0.0
+        for v, c in shown:
+            start, end = end, end + 2 * math.pi * v / total
+            if at <= end:
+                return c if at - start >= gap / 2 and end - at >= gap / 2 else ground
+        return shown[-1][1]
+    return _paint(master, n, n, color)
 
 
 class Strip:
@@ -259,7 +493,7 @@ class LogBar:
         start = "end-1c linestart -1c linestart"
         text = self.box.get(start, "end-2c")
         tags = [t for t in self.box.tag_names("end-3c") if t in LOG_COLORS]
-        self.last.configure(text=text, foreground=LOG_COLORS[tags[-1]] if tags else C["text"])
+        self.last.configure(text=text, foreground=C[LOG_COLORS[tags[-1]]] if tags else C["text"])
 
 
 def log_text(parent, mono, height: int):
@@ -275,5 +509,5 @@ def log_text(parent, mono, height: int):
     scroll.pack(side="right", fill="y")
     box.pack(side="left", fill="both", expand=True)
     for tag, color in LOG_COLORS.items():
-        box.tag_configure(tag, foreground=color)
+        box.tag_configure(tag, foreground=C[color])
     return box

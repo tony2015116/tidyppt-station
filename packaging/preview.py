@@ -1,6 +1,7 @@
 """The pictures of the window in docs/img, with sample data and a real monitor run
-(Linux: for m in alerts download monitor stats settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+(Linux: for m in alerts clear download monitor stats settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
 import datetime as dt, os, shutil, subprocess, sys, webbrowser
+DARK = "dark" in sys.argv[2:]     # python packaging/preview.py stats dark -> stats-dark.png
 from pathlib import Path
 mode = sys.argv[1]
 HOME = Path(f"preview-home/{mode}").resolve(); os.environ["APPDATA"] = str(HOME / "appdata"); os.environ["HOME"] = str(HOME)
@@ -36,12 +37,12 @@ if mode == "starts":
     STARTS = {f"一场全场/{batch}": day for batch, day in STARTS.items()}
 if mode in ("monitor", "export"):     # the sample data are from 2024
     STARTS = {"batch1": dt.date(2024, 5, 21), "batch2": dt.date(2024, 5, 24)}
-settings.save({**settings.load(), "farms": {"一场-西区": "一场"},
+settings.save({**settings.load(), "look": "dark" if DARK else "light", "farms": {"一场-西区": "一场"},
                "batch_starts": {name: day.isoformat() for name, day in STARTS.items()}})
 from tidypptsdm.datasets import write_example
 write_example(data / "一场" / "原始数据" / "NonEmptyCSVs" / "101", "nedap")
 OUT = Path("docs/img")
-NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts"}
+NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts", "clear": "alerts-clear"}
 
 
 def shot(app, window):
@@ -56,7 +57,7 @@ def shot(app, window):
             log.delete(at, f"{at} + {len(str(HOME))}c"); log.insert(at, "D:")
     window.lift(); app.root.update()
     x, y, w, h = window.winfo_rootx(), window.winfo_rooty(), window.winfo_width(), window.winfo_height()
-    subprocess.run(["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "+repage", str(OUT / f"{NAMES.get(mode, mode)}.png")], check=True)
+    subprocess.run(["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "+repage", str(OUT / f"{NAMES.get(mode, mode)}{'-dark' if DARK else ''}.png")], check=True)
     app.root.destroy()
 
 
@@ -123,6 +124,9 @@ def ready(app):
         app.tabs.select(gui.ALERTS); app.alerts.refresh()
         app.alerts.append("完成。系统关注 1 条，新记录 1 条，已删除 1 条，未删除 0 条。")
         r.after(800, shot, app, r)
+    elif mode == "clear":
+        app.tabs.select(gui.ALERTS); app.alerts.refresh()
+        r.after(900, shot, app, app.alerts.clear_records().win)
     elif mode == "settings":
         app.tabs.select(gui.SETTINGS); r.after(800, shot, app, r)
     elif mode == "stats":
@@ -178,7 +182,9 @@ def ready(app):
         r.after(900, shot, app, window)
 
 
-if mode == "alerts":
+if mode == "clear":
+    gui.alertlog.count = lambda site, days=None: (0, 0) if days else (61, 30)
+if mode in ("alerts", "clear"):
     alert_history()
 if mode in ("stats", "download"):
     run_history()

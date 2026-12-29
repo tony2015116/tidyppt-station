@@ -29,7 +29,7 @@ from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import batches, export, runlog, runstats, settings, theme, update
+from . import alertlog, batches, export, guide, runlog, runstats, settings, theme, update
 from .progress import ProgressTable
 from .statspage import StatsPage
 
@@ -137,8 +137,9 @@ class AlertPanel(sdd_gui.AlertPanel):
         head = ttk.Frame(stats)
         head.grid(row=0, column=0, sticky="ew")
         ttk.Label(head, text="历史统计", style="Section.TLabel").pack(side="left")
-        ttk.Button(head, text="打开历史文件", command=self.open_history).pack(side="right")
-        ttk.Button(head, text="刷新", command=self.refresh).pack(side="right", padx=8)
+        ttk.Button(head, text="打开历史文件", command=self.open_history).pack(side="right", padx=(8, 0))
+        ttk.Button(head, text="清除记录…", command=self.clear_records).pack(side="right", padx=(8, 0))
+        ttk.Button(head, text="刷新", command=self.refresh).pack(side="right")
         ttk.Label(head, textvariable=self.summary, style="Strong.TLabel").pack(side="left", padx=(12, 0))
         self.warning_label = ttk.Label(stats, textvariable=self.warning, style="Alert.TLabel", justify="left")
         self.warning_label.bind("<Configure>", lambda e: self.warning_label.configure(wraplength=e.width - 24))
@@ -151,7 +152,7 @@ class AlertPanel(sdd_gui.AlertPanel):
         for tree in (self.day_tree, self.kind_tree, self.station_tree, self.recent_tree):
             tree.configure(height=3)
             theme.align_headings(tree)
-            tree.tag_configure("bad", foreground=theme.BAD, background="#FDE8E7")
+            tree.tag_configure("bad", foreground=theme.C["bad"], background=theme.C["bad_bg"])
 
         self.load()
         self.win.after(150, self.pump)
@@ -185,6 +186,14 @@ class AlertPanel(sdd_gui.AlertPanel):
         super().append(text)
         self.log_bar.newest()
 
+    def clear_records(self):
+        from tkinter import messagebox
+
+        if self.busy:
+            messagebox.showinfo("正在检查", "等这次检查完成后再清除。", parent=self.win)
+            return None
+        return ClearRecords(self)
+
     def open_log(self):
         self.app.open_window_log(sdd_gui.ALERTS_LOG, "还没有在窗口里检查过系统关注。定时删除的日志在“所有定时任务…”里查看。")
 
@@ -193,6 +202,59 @@ class AlertPanel(sdd_gui.AlertPanel):
         dialog.win.geometry("960x620")
         theme.align_headings(dialog.tree, dialog.runs)
         return dialog
+
+
+class ClearRecords:
+    """清除记录…: the alerts and checks of one site in the files on this computer."""
+
+    CHOICES = (("all", "全部清除", None), ("old", "只清除 30 天以前的", 30))
+
+    def __init__(self, panel: AlertPanel):
+        tk, ttk = panel.app.tk, panel.app.ttk
+        self.panel, self.site = panel, panel.profile.get().strip()
+        self.win = win = tk.Toplevel(panel.app.root)
+        win.title("清除警报记录")
+        win.transient(panel.app.root)
+        win.resizable(False, False)
+        page = ttk.Frame(win, padding=(20, 16))
+        page.pack(fill="both", expand=True)
+        ttk.Label(page, text=f"清除站点“{self.site}”的警报记录", style="Section.TLabel").pack(anchor="w")
+        self.which = tk.StringVar(value="all")
+        self.counts = {}
+        for value, text, days in self.CHOICES:
+            alerts, checks = self.counts[value] = alertlog.count(self.site, days)
+            ttk.Radiobutton(page, text=f"{text}　（{alerts:,} 条警报、{checks:,} 次检查）", value=value, variable=self.which,
+                            command=self.chosen).pack(anchor="w", pady=(10, 0))
+        ttk.Label(page, text="只删除本机的统计记录，网站上的系统关注和定时删除不受影响。", style="Muted.TLabel").pack(
+            anchor="w", pady=(14, 0))
+        ttk.Label(page, text="清除后不能恢复。", foreground=theme.C["bad"]).pack(anchor="w", pady=(4, 0))
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(16, 0))
+        self.button = ttk.Button(row, text="清除", style="Main.TButton", command=self.clear)
+        self.button.pack(side="right")
+        ttk.Button(row, text="取消", command=win.destroy).pack(side="right", padx=8)
+        win.bind("<Escape>", lambda e: win.destroy())
+        self.chosen()
+        root = panel.app.root
+        win.update_idletasks()
+        win.geometry(f"+{root.winfo_rootx() + max(0, (root.winfo_width() - win.winfo_reqwidth()) // 2)}"
+                     f"+{root.winfo_rooty() + 200}")
+
+    def chosen(self):
+        self.button.configure(state="normal" if any(self.counts[self.which.get()]) else "disabled")
+
+    def clear(self):
+        from tkinter import messagebox
+
+        days = next(d for value, _, d in self.CHOICES if value == self.which.get())
+        try:
+            alerts, checks = alertlog.clear(self.site, days)
+        except OSError as error:
+            messagebox.showwarning("没有清除", f"记录文件写不进去（可能正用 Excel 打开）：{error}", parent=self.win)
+            return
+        self.win.destroy()
+        self.panel.refresh()
+        self.panel.append(f"已清除站点“{self.site}”的记录：{alerts} 条警报、{checks} 次检查。")
 
 
 class MonitorPanel(sdm_gui.App):
@@ -542,8 +604,36 @@ class StationApp(sdd_gui.App):
         runlog.note_plan(config, self.station)
         self.stats.refresh()
         if update.app_root():            # the exe; a Python package is updated with pip
-            self.ttk.Button(root, text="检查更新", command=lambda: UpdateDialog(self)).place(
-                in_=self.tabs, relx=1.0, x=-14, y=6, anchor="ne")
+            self.nav.link("检查更新", lambda: UpdateDialog(self))
+        self.nav.link("使用说明", guide.open_guide)
+        self.look_link = self.nav.link("", self.toggle_look)
+        self.show_look()
+        root.after(3000, self.follow_system)
+
+    # ------------------------------------------------------------------ light and dark
+    def toggle_look(self):
+        self.look.set("light" if theme.is_dark() else "dark")
+        self.set_look()
+
+    def set_look(self):
+        """外观 was chosen: keep it, and show it at once."""
+        self.station["look"] = self.look.get()
+        settings.save(self.station)
+        self.show_look()
+
+    def show_look(self):
+        look = self.look.get() if self.look.get() in theme.LOOKS else theme.system_look()
+        if theme.is_dark() != (look == "dark"):
+            theme.switch(self.root, look)
+            self.nav.show()
+            self.stats.cells.draw()
+        self.look_link.configure(text="浅色模式" if theme.is_dark() else "深色模式")
+
+    def follow_system(self):
+        """跟随系统: Windows was changed while the program is open."""
+        if self.look.get() not in theme.LOOKS:
+            self.show_look()
+        self.root.after(3000, self.follow_system)
 
     # ------------------------------------------------------------------ layout
     def _build(self):
@@ -557,13 +647,15 @@ class StationApp(sdd_gui.App):
         self.scope_site, self.scope_farm = tk.StringVar(), tk.StringVar()
         self.auto_monitor = tk.BooleanVar(value=bool(self.station["monitor_after_download"]))
         self.tabs = ttk.Notebook(self.root, style="Main.TNotebook")
-        self.tabs.pack(fill="both", expand=True)
         self.alerts_tab, self.download_tab, self.monitor_tab, self.stats_tab, self.settings_tab = (
             ttk.Frame(self.tabs) for _ in range(5))
         for tab, text in ((self.alerts_tab, "系统关注"), (self.download_tab, "数据下载"),
                           (self.monitor_tab, "数据监控"), (self.stats_tab, "运行统计"), (self.settings_tab, "设置")):
             self.tabs.add(tab, text=text)
-        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.on_tab())
+        self.nav = theme.NavBar(self.root, self.tabs)
+        self.nav.frame.pack(fill="x")
+        self.tabs.pack(fill="both", expand=True)
+        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.on_tab(), add="+")
         self._build_settings()
         self._build_download()
         for name in ("profile", "download_path"):
@@ -664,7 +756,7 @@ class StationApp(sdd_gui.App):
 
     def _build_settings(self):
         ttk, v = self.ttk, self.v
-        page = ttk.Frame(self.settings_tab, padding=(18, 14))
+        page = ttk.Frame(self.settings_tab, padding=(18, 10))
         page.pack(fill="both", expand=True)
         for column in (0, 1):
             page.columnconfigure(column, weight=1, uniform="half")
@@ -672,7 +764,7 @@ class StationApp(sdd_gui.App):
         def section(title, row, column=0, span=1):
             holder = ttk.Frame(page)
             holder.grid(row=row, column=column, columnspan=span, sticky="nsew", padx=(16 if column else 0, 0),
-                        pady=(14 if row else 0, 0))
+                        pady=(8 if row else 0, 0))
             ttk.Label(holder, text=title, style="Section.TLabel").pack(anchor="w", pady=(0, 6))
             outer, inside = theme.boxed(holder, padding=(14, 10))
             outer.pack(fill="both", expand=True)
@@ -739,6 +831,13 @@ class StationApp(sdd_gui.App):
         ttk.Checkbutton(box, text="后台运行（不显示浏览器窗口）", variable=self.headless,
                         command=self.save_choices).pack(anchor="w", pady=(6, 0))
 
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(6, 0))
+        self.look = self.tk.StringVar(value=self.station["look"])
+        ttk.Label(row, text="外观").pack(side="left", padx=(0, 24))
+        for text, value in (("跟随系统", "system"), ("浅色", "light"), ("深色", "dark")):
+            ttk.Radiobutton(row, text=text, value=value, variable=self.look, command=self.set_look).pack(side="left", padx=(0, 12))
+
         box = section("定时任务", 2, 1)
         ttk.Label(box, textvariable=self.task_count).pack(anchor="w")
         row = ttk.Frame(box)
@@ -747,9 +846,11 @@ class StationApp(sdd_gui.App):
         ttk.Button(row, text="定时删除任务…", command=lambda: self.alerts.manage_tasks()).pack(side="left", padx=8)
 
         box = ttk.Frame(page)
-        box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 0))
         ttk.Label(box, text=f"版本 {__version__}，站点、密码和定时任务保存在本机，更新或重装不会丢失", style="Muted.TLabel").pack(side="left")
         ttk.Button(box, text="打开发布页", command=UpdateDialog.open_page).pack(side="right")
+        ttk.Button(box, text="备用网址（GitHub）", command=guide.open_backup).pack(side="right", padx=8)
+        ttk.Button(box, text="使用说明", command=guide.open_guide).pack(side="right")
         self.fill_sites()
 
     def on_tab(self):
@@ -1379,7 +1480,10 @@ def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False
         root.withdraw()
     root.title(f"tidyppt-station {__version__} - {TITLE}")
     set_icon(root)
+    look = settings.load()["look"]
+    theme.use(look if look in theme.LOOKS else theme.system_look())
     StationApp.base_font, StationApp.mono_font = theme.apply(root)
+    root.bind("<Map>", lambda e: theme.title_bar(root) if e.widget is root else None)
     root.geometry(f"1080x{min(760, root.winfo_screenheight() - 90)}")   # above the taskbar of a small screen
     root.minsize(960, 640)
     app = StationApp(root, Config.load())
