@@ -174,16 +174,6 @@ def farm_files(root, farm: str, sites: list[str], s: dict) -> tuple[list[Path], 
     return files, clashes
 
 
-def farm_stations(root, farm: str, sites: list[str], s: dict) -> set[str]:
-    """The stations of a farm that have data."""
-    found: set[str] = set()
-    for site in (sites_of(farm, sites, s) or [farm]) if root else []:
-        data = raw_folder(root, site, s) / "NonEmptyCSVs"
-        if data.is_dir():
-            found.update(p.name for p in data.iterdir() if p.is_dir())
-    return found
-
-
 def clash_text(clashes: dict[str, list[str]]) -> str:
     return "；".join(f"测定站 {st} 在 {'、'.join(at)}" for st, at in sorted(clashes.items()))
 
@@ -285,9 +275,9 @@ class LogSink:
         pass
 
 
-def monitor_farm(root, farm: str, sites: list[str], s: dict, log, groups: dict | None = None) -> dict | None:
+def monitor_farm(root, farm: str, sites: list[str], s: dict, log, config=None) -> dict | None:
     """Run 数据监控 (settings of monitor.json) on all data of a farm; the lines go to
-    `log`. `groups`: the station groups, for their 开始测定日期. Returns run_zh's result (report, folder, ...) or None when it did not run."""
+    `log`. `config`: tidypptsdd's settings, for the 开始测定日期 of its tasks. Returns run_zh's result (report, folder, ...) or None when it did not run."""
     from tidypptsdm import gui as sdm_gui
     from tidypptsdm._zh import FileSink, TeeSink, open_log, run_zh
 
@@ -300,7 +290,7 @@ def monitor_farm(root, farm: str, sites: list[str], s: dict, log, groups: dict |
         log(f"数据监控：场“{farm}”的原始数据里还没有数据文件，不运行监控。")
         return None
     m = sdm_gui.load_settings()
-    starts, problems = batches.station_starts(farm, groups or {}, s)
+    starts, problems = batches.station_starts(farm, config, s) if config else ({}, [])
     for line in problems:
         log(line)
     out = results_folder(root, farm)

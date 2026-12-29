@@ -290,7 +290,7 @@ class MonitorPanel(sdm_gui.App):
         else:
             self.fields.pack_forget()
             end = self.v_end.get().strip()
-            n = len(batches.of_farm(self.farm.get(), self.station.station))
+            n = len(batches.of_farm(self.farm.get(), self.station.config.schedules, self.station.station))
             self.fold_text.configure(
                 text=f"{self.v_days.get()} 天{'，到 ' + end if end else ''} · 低采食 {self.v_low.get()} kg/天 · "
                      f"未识别 {self.v_unid.get()}% · 站下降 {self.v_drop.get()}% · 个体骤降 {self.v_pigdrop.get()}%"
@@ -314,7 +314,7 @@ class MonitorPanel(sdm_gui.App):
         farm = farm or self.farm.get() or (names[0] if names else "")
         self.farm.set(farm)
         st.station["monitor_farm"] = farm
-        self.starts_text.set(short_text(batches.short_text(farm, st.station), 80))
+        self.starts_text.set(short_text(batches.short_text(farm, st.config.schedules, st.station), 80))
         self._draw_fold()
         root = st.data_root()
         if not farm or not root:
@@ -359,7 +359,7 @@ class MonitorPanel(sdm_gui.App):
             self.q.put(("line", f"场“{self.farm.get()}”的原始数据里还没有数据文件（NonEmptyCSVs）。", "bad"))
             self.q.put(("done", False, None, None, 0, 0))
             return
-        starts, problems = batches.station_starts(self.farm.get(), st.config.groups, st.station)
+        starts, problems = batches.station_starts(self.farm.get(), st.config, st.station)
         for line in problems:
             self.q.put(("line", line, "warn"))
         super()._work({**s, "data": files, "start_dates": starts})
@@ -367,27 +367,6 @@ class MonitorPanel(sdm_gui.App):
     @staticmethod
     def _monitor_args(s: dict) -> dict:
         return {**sdm_gui.App._monitor_args(s), "start_dates": s.get("start_dates")}
-
-
-class GroupDialog(sdd_gui.GroupDialog):
-    """管理分组; the 开始测定日期 of a group follow when it is renamed or deleted."""
-
-    def save(self):
-        old = self.editing
-        super().save()
-        if old and self.editing != old:
-            self.moved(old, self.editing)
-
-    def delete(self):
-        old = self.editing
-        super().delete()
-        if old and old not in self.config.groups:
-            self.moved(old, None)
-
-    def moved(self, old: str, new: str | None):
-        if batches.rename_group(old, new, self.app.station):
-            settings.save(self.app.station)
-            self.app.monitor.show_farm()
 
 
 class StationApp(sdd_gui.App):
@@ -663,7 +642,7 @@ class StationApp(sdd_gui.App):
             button.configure(style="SmallOn.TButton" if name in chosen else "Small.TButton")
 
     def manage_groups(self):
-        dialog = GroupDialog(self)
+        dialog = super().manage_groups()
         dialog.win.geometry("680x420")
         dialog.listbox.configure(selectbackground=theme.C["select"], selectforeground=theme.C["text"],
                                  highlightbackground=theme.C["border"], highlightcolor=theme.C["border"])

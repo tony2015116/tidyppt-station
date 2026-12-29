@@ -296,7 +296,7 @@ def schedule_dialog_class():
     """所有定时任务 of tidypptsdd, which also shows and edits 按场定时 tasks."""
     from tidypptsdd import gui as sdd_gui
 
-    from . import theme
+    from . import batches, theme
 
     class ScheduleDialog(sdd_gui.ScheduleDialog):
         def __init__(self, app):
@@ -342,6 +342,24 @@ def schedule_dialog_class():
             return super().paused_text(entry) + "“全场下载完自动监控”不等暂停的任务。"
 
         def save(self):
+            old, before = self.selected(), {t["name"] for t in self.config.schedules}
+            self.save_task()
+            if old in before and self.config.schedule(old) is None:   # it has another name now
+                self.moved(old, next(t["name"] for t in self.config.schedules if t["name"] not in before))
+
+        def delete(self):
+            old = self.selected()
+            super().delete()
+            if old and self.config.schedule(old) is None:
+                self.moved(old, None)
+
+        def moved(self, old: str, new: str | None):
+            """The 开始测定日期 of a batch follows the name of its task."""
+            if batches.rename(old, new, self.app.station):
+                settings.save(self.app.station)
+            self.app.monitor.show_farm()
+
+        def save_task(self):
             from tkinter import messagebox
 
             from tidypptsdd import schedule

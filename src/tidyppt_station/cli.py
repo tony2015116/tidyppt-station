@@ -47,7 +47,7 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
         if not config.download_path or not farm:
             log("数据监控：还没有设置数据文件夹或站点，不运行监控。")
             return 3
-        result = settings.monitor_farm(config.download_path, farm, sites, s, log, groups=config.groups)
+        result = settings.monitor_farm(config.download_path, farm, sites, s, log, config=config)
         if result is None:
             return 3
         log(f"数据监控完成。报告：{result['report']}")
