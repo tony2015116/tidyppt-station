@@ -84,7 +84,9 @@ def farm(appdata):
 
             return runstats.compute(self.root, "一场", config, s, sorted(self.records, key=lambda r: r["at"]), days, batch, now)
 
-    return Farm()
+    farm = Farm()
+    farm.config = config
+    return farm
 
 
 def states(result):
@@ -205,6 +207,30 @@ def test_task_added_after_its_time_is_not_missed_that_day(farm):
     farm.records[0]["at"] = at(0, "07:35:00")            # batch1 was too late for today, batch2 was not
     r = farm.result()
     assert r.days[-1].download == "off" and [row.batch for row in r.rows if row.stations] == ["batch2"]
+
+
+def test_batches_of_one_farm_task(farm):
+    """One task downloads both batches; each has its own days, failures and rows."""
+    both = {"一场": ["101", "102"], "西区": ["301", "302"]}
+    parts = {"b1": {"一场": ["101"]}, "b2": {"一场": ["102"], "西区": ["301", "302"]}}
+    task = {"name": "全场", "time": "07:30", "farm": "一场", "sites": both}
+    farm.records = [{"kind": "plan", "at": at(10, "07:00:00"), "monitor": True, "tasks": [{**task, "batches": parts}]}]
+    farm.config.schedules = [{"name": "全场", "time": "07:30", "profile": "一场", "sites": [
+        {"profile": site, "batch": batch, "locations": " ".join(stations)}
+        for batch, sites in parts.items() for site, stations in sites.items()]}]
+    for n in (4, 3, 2, 0):                                 # nothing ran yesterday
+        farm.run(n, "全场", fail=["102"] if n == 3 else [], **both)
+    r = farm.result()
+    assert [(b.name, b.sites, b.count["ok"], b.count["fail"], b.count["off"], b.worst) for b in r.batches] == [
+        ("b1", "一场", 4, 0, 1, ""), ("b2", "一场、西区", 3, 1, 1, "102（1 天）")]
+    assert [(row.batch, row.stations, row.state) for row in r.rows if row.stations] == [
+        ("全部", "全部 4 台", "off"), ("b2", "102", "fail")]
+    assert states(farm.result(batch="b1"))[0] == ["ok", "ok", "ok", "off", "ok"]
+    assert states(farm.result(batch="b2"))[0] == ["ok", "fail", "ok", "off", "ok"]
+    # a batch that was added after the run of today is not missed today
+    farm.records.append({"kind": "plan", "at": at(0, "20:00:00"), "monitor": True, "tasks": [
+        {**task, "sites": {**both, "西区": ["301", "302", "303"]}, "batches": {**parts, "b3": {"西区": ["303"]}}}]})
+    assert farm.result().days[-1].download == "ok" and farm.result(batch="b3").days[-1].download is None
 
 
 def test_run_that_was_cut_off(farm):
