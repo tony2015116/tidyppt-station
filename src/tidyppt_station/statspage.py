@@ -338,7 +338,7 @@ class StatsPage:
         if file.exists():
             sdd_gui.open_path(file)
         else:
-            messagebox.showinfo("没有日志", f"{day} 没有留下日志。日志从 0.4.0 版开始按天保存，保留 {runlog.LOG_DAYS} 天。",
+            messagebox.showinfo("没有日志", f"{day} 没有留下日志。日志从 0.3.3 版开始按天保存，保留 {runlog.LOG_DAYS} 天。",
                                 parent=self.app.root)
 
     def export(self):

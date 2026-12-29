@@ -151,7 +151,7 @@ def ready(app):
             app.schedule_scope.set("farm")
             dialog = app.make_schedule(); dialog.rows.rows[1]["var"].set("batch2"); window = dialog.win
         elif mode == "update":
-            gui.update.latest = lambda: gui.update.Release("0.4.1", "file:///x", 1_000_000)
+            gui.update.latest = lambda: gui.update.Release("0.3.4", "file:///x", 1_000_000)
             window = gui.UpdateDialog(app).window
         elif mode == "starts":
             app.tabs.select(gui.MONITOR)
