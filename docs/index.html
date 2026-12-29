@@ -69,7 +69,7 @@
       </ul>
       <div class="note">更新和重新安装都不会改动站点、密码、分组、定时任务和已下载的数据：这些都在 <code>%APPDATA%\tidyppt-station\</code> 和你选的数据文件夹里，不在程序文件夹里。</div>
     </div>
-    <figure><img class="shot" style="max-width:488px" src="img/update.png" alt="更新程序窗口：有新版本 0.3.4，需要下载 1.0 MB" loading="lazy" width="488" height="131"><figcaption>“检查更新”窗口（示意：假设发布了 0.3.4）</figcaption></figure>
+    <figure><img class="shot" style="max-width:499px" src="img/update.png" alt="更新程序窗口：有新版本 0.3.7，需要下载 1.0 MB" loading="lazy" width="499" height="122"><figcaption>“检查更新”窗口（示意：假设发布了 0.3.7）</figcaption></figure>
   </div>
 </div></section>
 
@@ -121,6 +121,7 @@
         <li><b>监控设置</b>（点标题可以收起）：监控天数、低采食阈值、站采食下降报警、个体采食骤降、未识别报警、站号位数、测定站类型、截止日期，表格格式选 Excel 或 CSV。</li>
         <li><b>站号位数</b>（默认 2）：测定站编号末尾几位是栏里的站号，前面是栋号。<code>201</code> 是 2 栋 1 号，<code>1201</code> 是 12 栋 1 号；编号规则不同时在这里改。</li>
         <li><b>离场猪名单…</b>：死亡、淘汰或转出的猪写进名单后不再报警。</li>
+        <li><b>换站的猪</b>：转栏、调到别的测定站的猪自动认出来，不用登记。这头猪算在现在的测定站，报告首页的“换站的猪”列出它去过哪几台站、哪天换的、换站前后各吃多少。见<a href="results.html#moved">换站的猪</a>。</li>
         <li><b>换耳标登记…</b>：掉了耳标、补打新耳标的猪，每补打一次写一行，新旧耳标号按一头猪算。见<a href="results.html#retag">换耳标登记</a>。</li>
         <li><b>导出合并数据…</b>：把全场各测定站、各天的数据合并成 CSV，给 R 包 tidypptsda 或 Excel 用。见<a href="#export">导出合并数据</a>。</li>
         <li>完成后“打开报告”看 <code>index.html</code>，“打开结果文件夹”找 <code>monitor.xlsx</code>。</li>

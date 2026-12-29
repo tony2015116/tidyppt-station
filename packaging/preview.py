@@ -158,7 +158,9 @@ def ready(app):
                 row["var"].set(group); row["batch"].set(batch)
             window = dialog.win
         elif mode == "update":
-            gui.update.latest = lambda: gui.update.Release("0.3.5", "file:///x", 1_000_000)
+            from tidyppt_station import __version__     # the next version, as if it were out
+            nxt = ".".join(__version__.split(".")[:2] + [str(int(__version__.split(".")[2]) + 1)])
+            gui.update.latest = lambda: gui.update.Release(nxt, "file:///x", 1_000_000)
             window = gui.UpdateDialog(app).window
         elif mode == "starts":
             app.tabs.select(gui.MONITOR)

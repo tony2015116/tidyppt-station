@@ -42,6 +42,7 @@
     <dl class="cols">
       <dt>index.html</dt><dd>报告。双击用浏览器打开，第一页是总览，后面每台测定站一页。图也在这个文件里，可以单独发给别人。</dd>
       <dt>monitor.xlsx</dt><dd>Excel 工作簿，16 个工作表，带色阶。设置里“表格格式”选 CSV 时改为 6 个 CSV 文件。</dd>
+      <dt>合并数据\</dt><dd>在数据监控页签点“导出合并数据…”得到的 CSV，见使用说明的<a href="index.html#export">导出合并数据</a>。</dd>
       <dt>离场猪.txt</dt><dd>已死亡、淘汰或转出的猪的耳标号，名单上的猪不再报警。见<a href="#removed">离场猪名单</a>。</dd>
       <dt>换耳标.txt</dt><dd>补打过耳标的猪的旧号和新号，按一头猪算。见<a href="#retag">换耳标登记</a>。</dd>
       <dt>.cache\</dt><dd>已经读过的导出文件，下次只读新的文件，监控更快。可以随时删除，下次运行会重新建。</dd>
@@ -54,6 +55,7 @@
 │  ├─ index.html              <span class="c">← 报告</span>
 │  └─ monitor.xlsx            <span class="c">← 表格</span>
 ├─ 2024-05-25\…
+├─ 合并数据\                    <span class="c">← “导出合并数据”的 CSV</span>
 ├─ 离场猪.txt
 ├─ 换耳标.txt
 ├─ .cache\                    <span class="c">← 读过的数据，可删除</span>
@@ -78,7 +80,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
 <section id="log"><div class="wrap">
   <h2>运行信息怎么读</h2>
   <p class="intro">每次运行写五个步骤（每步后面是用时），再写结论。下面是一次有警报的运行（示例数据。示例数据是 2024 年的，所以最后有一行“最新数据是 N 天前”的提示）：</p>
-  <pre>━━ 2026-12-26 08:33 开始（tidypptsdm 1.2.0） ━━━━━━━
+  <pre>━━ 2026-12-29 13:42 开始（tidypptsdm 1.5.0） ━━━━━━━
 ① 读取数据：1 个文件，3.2 万条记录（NEDAP） · 不到 1 秒
 ② 整理数据：30 头猪，2 台测定站，97 天；0.7% 的访问没读到耳标 · 不到 1 秒
 ③ 计算监控：2024-05-18 至 2024-05-24，7 天（最后一天不完整，用前一天） · 不到 1 秒
@@ -89,9 +91,11 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
 ℹ 数据的最后一天 2024-05-25 只到 20:51（导出时这一天还没结束），所以监控到前一天 2024-05-24
 ✗ 严重 1 条（新 1 条）：
    · 【新】猪 15497（测定站 101）：当天没有访问（最后体重 133.0 kg）
-⚠ 警告 3 条：未识别过多 1 台（102），低采食 1 头，采食骤降 1 头。明细见报告首页的“今日待办”
+⚠ 警告 4 条：未识别过多 1 台（102），低采食 1 头，采食骤降 2 头。明细见报告首页的“今日待办”
 ℹ 长期未访问 1 头（15073）：如果已离场，把耳标号写进结果文件夹里的“离场猪.txt”，就不再报警
-⚠ 最新数据是 945 天前（2024-05-25）的。如果是每天的监控，请检查测定站的导出文件是否更新。
+ℹ 换过测定站的猪 1 头，见报告首页的“换站的猪”
+⚠ 最新数据是 948 天前（2024-05-25）的。如果是每天的监控，请检查测定站的导出文件是否更新。
+ℹ 1 头猪出现在多台测定站：1 头转过栏，0 头有耳标误读（0 次访问记为未识别）
 共用时 不到 1 秒。报告：D:\测定站数据\一场\监控结果\2024-05-24\index.html</pre>
   <div class="two" style="margin-top:24px">
     <div>
@@ -111,7 +115,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
         <dt>✓</dt><dd>没有严重和警告级的警报。</dd>
         <dt>✗ 严重</dt><dd>逐条列出（最多 10 条，其余见报告），“新 N 条”是今天才出现的。</dd>
         <dt>⚠ 警告</dt><dd>按种类计数，明细在报告首页。</dd>
-        <dt>ℹ</dt><dd>提示：最后一天不完整、长期未访问的猪、离场名单、导出时间的时区换算、删除的重复记录等。</dd>
+        <dt>ℹ</dt><dd>提示：最后一天不完整、长期未访问的猪、换过测定站的猪、出现在多台测定站的猪（转过栏还是耳标误读）、离场名单、换耳标登记、导出时间的时区换算、删除的重复记录等。</dd>
         <dt>⚠ 最新数据是 N 天前</dt><dd>数据的最后一天离今天超过 1 天。每天监控时出现，说明测定站的导出文件没有更新。</dd>
         <dt>✗ 没有完成</dt><dd>运行失败，下一行“怎么办”说明处理方法。</dd>
       </dl>
@@ -178,6 +182,19 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
     </tbody>
   </table>
   <p style="margin-top:14px"><b>各栋</b>表格同样是最后一天，按测定站编号去掉站号后的部分合成栋（“站号位数”默认 2 位：<code>201</code> 是 2 栋，<code>1201</code> 是 12 栋）：测定站数、猪数、访问、采食、头均采食、体重。<b>设置</b>列出这次用的监控窗口和各项报警阈值，方便日后对照。</p>
+  <div class="two" id="moved" style="margin-top:28px">
+    <div>
+      <h3>换站的猪</h3>
+      <p>监控天数内去过不止一台测定站的猪（转栏、调站），程序自动认出来，不用登记。这头猪算在它<b>现在</b>所在的测定站，警报和猪表也在那台站的页面上。</p>
+      <ul>
+        <li><b>去过的测定站</b>：按时间先后，如 <code>101 → 102</code>。</li>
+        <li><b>换站日期</b>：第一天在新站吃料的日子。</li>
+        <li><b>换站前采食 / 换站后采食</b>：换站前后每天的平均采食，看换站后吃得好不好。</li>
+      </ul>
+      <p>在几台站之间来回去的猪，“换站日期”写“来回”，不算换站前后的采食。现在所在的站还没到开始测定日期时，“说明”里会写明没有监控。没有换站的猪时，这一节不显示。</p>
+    </div>
+    <figure><img class="shot" src="img/report-moved.png" alt="报告首页的换站的猪表格" loading="lazy" width="844" height="169"><figcaption>13996 在 2024-05-22 从 101 换到 102（示例数据）</figcaption></figure>
+  </div>
 </div></section>
 
 <section id="alerts"><div class="wrap">
@@ -207,7 +224,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
 <section id="station" class="alt"><div class="wrap">
   <h2>测定站页面</h2>
   <p class="intro">每台测定站一页，从上到下：最后一天的概况、这台站的警报、趋势图、采食图、猪表、体重图、分小时图。鼠标停在图上会显示数值，点图右上角的“另存为图片”可以保存成 PNG。</p>
-  <figure><img class="shot" src="img/report-station.png" alt="测定站页面顶部：概况和警报" loading="lazy" width="1100" height="520"><figcaption>测定站 101 页面顶部：最后一天 11 头猪、126 次访问、采食 32.1 kg，下面是 4 条警报（示例数据）</figcaption></figure>
+  <figure><img class="shot" src="img/report-station.png" alt="测定站页面顶部：概况和警报" loading="lazy" width="1100" height="520"><figcaption>测定站 101 页面顶部：最后一天 10 头猪、110 次访问、采食 27.4 kg，下面是 4 条警报（示例数据）</figcaption></figure>
 
   <h3>猪表</h3>
   <div class="two wide">
@@ -234,7 +251,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
         <li><span class="pill p-a">站停止记录</span> 站当天记录不完整，不单独判断</li>
       </ul>
     </div>
-    <figure><img class="shot" src="img/report-pigs.png" alt="猪表" loading="lazy" width="842" height="559"><figcaption>猪表：15497 当天没来，15983 低采食，15088 采食骤降，15073 已 5 天没来（示例数据）</figcaption></figure>
+    <figure><img class="shot" src="img/report-pigs.png" alt="猪表" loading="lazy" width="842" height="524"><figcaption>猪表：15497 当天没来，15983 低采食，15088 采食骤降，15073 已 5 天没来（示例数据）</figcaption></figure>
   </div>
   <h3>报告的操作</h3>
   <ul>
