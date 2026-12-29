@@ -33,6 +33,7 @@ from pathlib import Path
 APP_NAME = "tidyppt-station"
 MODULE = "tidyppt_station"
 RAW, RESULTS = "原始数据", "监控结果"
+CATCH_UP_DAYS = 30        # a daily download also fetches what is missing in the days before (tidypptsdd: 7)
 DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True,
             "batch_starts": {}}
 
@@ -307,3 +308,12 @@ def monitor_farm(root, farm: str, sites: list[str], s: dict, log, config=None) -
         if handle:
             handle.write("\n")
             handle.close()
+
+
+def monitored_days(result: dict | None) -> tuple[str, str, int | None]:
+    """(first day, last day, alerts) of run_zh's result."""
+    try:
+        s, alerts = result["monitor"].settings, result["watch"].alerts
+        return (str(s["start_date"])[:10], str(s["end_date"])[:10], int((alerts["level"] != "absent").sum()))
+    except (TypeError, KeyError, AttributeError):
+        return "", "", None

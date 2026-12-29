@@ -1,5 +1,5 @@
 """The pictures of the window in docs/img, with sample data and a real monitor run
-(Linux: for m in alerts download monitor settings schedule farm tasks groups starts update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+(Linux: for m in alerts download monitor stats settings schedule farm tasks groups starts update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
 import datetime as dt, os, shutil, subprocess, sys, webbrowser
 from pathlib import Path
 mode = sys.argv[1]
@@ -19,7 +19,7 @@ task = {"browser": "edge", "download_path": ""}
 SCHEDULES = [farmtask.make_entry("一场全场", "07:30", "一场", [{"profile": "一场", "locations": "batch1"}, {"profile": "一场-西区", "locations": "batch2"}], "edge"),
              {**task, "name": "二场", "time": "08:00", "profile": "二场", "locations": "501-520", "paused": (TODAY - dt.timedelta(days=2)).isoformat()}]
 GROUPS = {"batch1": "101,102,103 205-207", "batch2": "301-306"}
-if mode in ("monitor", "starts"):     # a task for each batch
+if mode in ("monitor", "starts", "stats"):     # a task for each batch
     GROUPS = {"一区一栋": "101-103", "一区二栋": "201-212", "二区三栋": "301-306"}
     SCHEDULES = [farmtask.make_entry("batch1", "07:30", "一场", [{"profile": "一场", "locations": "一区一栋 一区二栋"}], "edge"),
                  farmtask.make_entry("batch2", "07:40", "一场", [{"profile": "一场-西区", "locations": "二区三栋"}], "edge")]
@@ -45,6 +45,7 @@ def shot(app, window):
         app.v["download_path"].set("D:/测定站数据")
     elif mode == "monitor":     # the folder of a user, not of this computer
         app.monitor.out_text.set("D:/测定站数据/一场/监控结果")
+        app.stats_text["数据监控"].set("近30天　成功 26 天 · 已补上 4 天 · 失败 0 天 · 没运行 0 天")
         log = app.monitor.log
         log.configure(state="normal")
         while at := log.search(str(HOME), "1.0"):
@@ -73,6 +74,44 @@ def alert_history():
     alerts.read_runs = lambda *a, **k: runs
 
 
+def run_history():
+    """30 days of 运行统计 as the runs leave them: records, and the files of the downloads."""
+    import json
+    from tidyppt_station import runlog
+    data.mkdir(parents=True, exist_ok=True)
+    batches = {"batch1": ("一场", ["101", "102", "103", "205", "206", "207"]), "batch2": ("一场-西区", ["301", "302", "303", "304", "305", "306"])}
+    raw = {"一场": data / "一场" / "原始数据", "一场-西区": data / "一场" / "原始数据" / "一场-西区"}
+    slow, login = "网站响应超时（Timeout 20000ms exceeded.）", "登录失败，请检查网址、用户名和密码。"
+    day = lambda n: (TODAY - dt.timedelta(days=n)).isoformat()
+    bad = {(0, "102"): slow, (13, "205"): slow, (14, "205"): slow, **{(8, s): login for s in batches["batch2"][1]}}
+    off, missing, out = {1, 23}, {}, []
+    add = lambda n, time, **r: out.append({"at": f"{day(n)}T{time}", **r})
+    add(29, "06:00:00", kind="plan", monitor=True, tasks=[{"name": b, "time": "07:30", "farm": "一场", "sites": {site: st}} for b, (site, st) in batches.items()])
+    for n in range(29, -1, -1):
+        if n in off:
+            for site, stations in batches.values():
+                for s in stations: missing.setdefault((site, s), []).append(day(n + 1))
+            continue
+        for i, (b, (site, stations)) in enumerate(batches.items()):
+            files = {}
+            for s in stations:
+                for d in [day(n + 1), *missing.pop((site, s), [])]:
+                    if (n, s) in bad:
+                        files[f"{site}|{s}|{d}"] = ["fail", bad[n, s]]; missing.setdefault((site, s), []).append(d)
+                    else:
+                        empty = n == 4 and s == "303"
+                        f = raw[site] / ("EmptyCSVs" if empty else "NonEmptyCSVs") / s / f"location{s}_{d}data_{day(n)}download.csv"
+                        f.parent.mkdir(parents=True, exist_ok=True); f.write_text("a,b\n" + "" if empty else "a,b\n1,2\n")
+                        files[f"{site}|{s}|{d}"] = ["empty" if empty else "ok", ""]
+            how, task = ("手动", "") if n in (7, 22) else ("定时", b)
+            add(n, f"07:3{i}:00", kind="download", id=f"{n}{b}", how=how, task=task, farm="一场", days=[day(n + 1)], sites={site: stations})
+            add(n, f"07:4{i}:00", kind="download-end", id=f"{n}{b}", files=files, stopped=False, retry="")
+        if n not in (8, 11):
+            add(n, "07:50:00", kind="monitor", how="自动", farm="一场", ok=True, reason="", alerts=n * 7 % 5, **{"from": day(n + 7), "to": day(n + 1)})
+    add(11, "07:50:00", kind="monitor", how="自动", farm="一场", ok=False, reason="写出表格时：文件被占用或没有写入权限：monitor.xlsx", alerts=None, **{"from": "", "to": ""})
+    runlog.path().write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out), encoding="utf-8")
+
+
 def ready(app):
     r = app.root
     app.v["password"].set("password"); app.remember.set(True)
@@ -82,6 +121,8 @@ def ready(app):
         r.after(800, shot, app, r)
     elif mode == "settings":
         app.tabs.select(gui.SETTINGS); r.after(800, shot, app, r)
+    elif mode == "stats":
+        app.tabs.select(gui.STATS); r.after(1500, shot, app, r)
     elif mode == "monitor":
         for site in ("一场", "一场-西区"):
             settings.mark_downloaded(site)
@@ -127,5 +168,7 @@ def ready(app):
 
 if mode == "alerts":
     alert_history()
+if mode in ("stats", "download"):
+    run_history()
 gui.update.app_root = lambda: HOME     # 检查更新 is only in the exe
 gui.run_gui(on_ready=ready)

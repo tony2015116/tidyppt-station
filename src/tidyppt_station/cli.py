@@ -20,11 +20,11 @@ import sys
 from pathlib import Path
 
 from ._version import __version__
-from . import settings
+from . import retry, runlog, settings
 
 
 def _monitor(farm: str | None, site: str | None, config_file: str | None, log_name: str | None,
-             append: bool, after_download: bool = False) -> int:
+             append: bool, after_download: bool = False, how: str = "手动") -> int:
     """Monitor a farm. after_download: a download of `site` just finished (as the task
     `log_name`, if that is a daily task); the farm is monitored only when all of it
     has been downloaded today."""
@@ -47,7 +47,9 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
         if not config.download_path or not farm:
             log("数据监控：还没有设置数据文件夹或站点，不运行监控。")
             return 3
-        result = settings.monitor_farm(config.download_path, farm, sites, s, log, config=config)
+        lines: list[str] = []
+        result = settings.monitor_farm(config.download_path, farm, sites, s, runlog.tee(log, lines), config=config)
+        runlog.monitor_done(how, farm, lines, *settings.monitored_days(result), ok=result is not None)
         if result is None:
             return 3
         log(f"数据监控完成。报告：{result['report']}")
@@ -55,28 +57,92 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
 
 
 def run(argv: list[str]) -> int:
-    """tidypptsdd's run (download), then, once the whole farm is downloaded today, the
-    monitor of the site's farm in the same log."""
+    """A download (tidypptsdd's run, or every site of a farm), then the monitor of the farm
+    once all of it is downloaded today, in the same log. What came of it is recorded for
+    运行统计; a daily task that failed is tried again an hour later (retry.py)."""
     from tidypptsdd import cli as sdd_cli
+    from tidypptsdd.config import Config
 
     from . import farmtask
 
-    if farmtask.FARM_ARG in argv:
-        return farmtask.run(argv)
+    argv, tried = retry.take(argv)
+    name = argv[argv.index("--log") + 1] if "--log" in argv[:-1] else None
+    config = Config.load(Path(argv[argv.index("--config") + 1]) if "--config" in argv[:-1] else None)
+    task = config.schedule(name or "")
+    if tried and (task is None or task.get("paused")):
+        return 0                     # deleted or paused since the run that failed
+    runlog.note_plan(config, settings.load())
+    try:
+        return (farmtask.run if farmtask.FARM_ARG in argv else _run_site)(argv, tried)
+    finally:
+        try:
+            lines = sdd_cli.log_path(name).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        runlog.keep_log(f"{'定时下载' if task else '命令行下载'} {name or ''}{f'（第 {tried} 次重试）' if tried else ''}",
+                        lines)
+
+
+def _run_site(argv: list[str], tried: int = 0) -> int:
+    from tidypptsdd import cli as sdd_cli
+    from tidypptsdd.config import Config
+
+    given = list(argv)
     monitor = settings.load()["monitor_after_download"]
     if "--no-monitor" in argv:
         argv, monitor = [a for a in argv if a != "--no-monitor"], False
     if "--monitor" in argv:
         argv, monitor = [a for a in argv if a != "--monitor"], True
+    if "--catch-up" not in argv and "--start" not in argv:
+        argv = [*argv, "--catch-up", str(settings.CATCH_UP_DAYS)]
+    args = sdd_cli._parser().parse_args(argv)
+    config = Config.load(Path(args.config) if args.config else None)
+    task = args.log if config.schedule(args.log or "") else ""
+    record = _record(args, config, task, tried)
     code = sdd_cli.main(argv)
+    try:
+        lines = sdd_cli.log_path(args.log).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    again = _retry(args.log, given, tried) if task and code in (1, 2) else ""
+    ended = (record.end(lines, retry=again) if record else None) or {}
     if code not in (0, 1):   # 2: nothing was downloaded (no password, no site, ...)
         return code
-    args = sdd_cli._parser().parse_args(argv)
     _mark_downloaded(args)
-    if not monitor:
+    site = args.profile or config.active_profile
+    if not monitor or (tried and not needs_monitor(settings.farm_of(site, settings.load()), ended)):
         return code
-    result = _monitor(None, args.profile, args.config, args.log, append=True, after_download=True)
+    result = _monitor(None, args.profile, args.config, args.log, append=True, after_download=True,
+                      how="自动" if task else "手动")
     return code or result
+
+
+def needs_monitor(farm: str, ended: dict) -> bool:
+    """After a retry the farm is monitored again only when there is something new."""
+    return any(state != "fail" for state, _ in ended.get("files", {}).values()) or not runlog.monitored_today(farm)
+
+
+@runlog.quiet
+def _record(args, config, task: str, tried: int):
+    import datetime as dt
+
+    from tidypptsdd.downloader import date_range
+
+    site = args.profile or config.active_profile
+    s = settings.load()
+    start = args.start or (dt.date.today() - dt.timedelta(days=args.days_ago)).isoformat()
+    stations = runlog.expand(args.locations or config.locations, config.groups)
+    return runlog.Download("重试" if tried else "定时" if task else "手动", task, settings.farm_of(site, s),
+                           {site: (args.out or config.download_path, stations)},
+                           date_range(start, args.end or start))
+
+
+def _retry(log_name: str, argv: list[str], tried: int) -> str:
+    from tidypptsdd import cli as sdd_cli
+
+    handle, log = sdd_cli._open_log(log_name, append=True)
+    with handle:
+        return retry.plan(log_name, argv, tried, log)
 
 
 def _mark_downloaded(args) -> None:

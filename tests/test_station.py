@@ -148,7 +148,7 @@ def test_run_downloads_then_monitors_the_farm(appdata, monkeypatch):
     monkeypatch.setattr(settings, "monitor_farm",
                         lambda root, farm, sites, s, log, config=None: seen.update(farm=farm, root=root) or {"report": "r"})
     assert cli.main(["run", "--profile", "西区", "--log", "t"]) == 0
-    assert seen["argv"] == ["run", "--profile", "西区", "--log", "t"]
+    assert seen["argv"] == ["run", "--profile", "西区", "--log", "t", "--catch-up", "30"]
     assert seen["farm"] == "一场" and seen["root"] == str(appdata / "data")
     seen.clear()
     assert cli.main(["run", "--profile", "西区", "--no-monitor"]) == 0
@@ -185,7 +185,7 @@ def test_window_tabs_and_folders(appdata):
         out["data"], out["out"] = app.monitor.v_data.get(), app.monitor.v_out.get()
 
     gui.run_gui(autoclose_ms=300, on_ready=ready)
-    assert out["tabs"] == ["系统关注", "数据下载", "数据监控", "设置"]
+    assert out["tabs"] == ["系统关注", "数据下载", "数据监控", "运行统计", "设置"]
     assert out["current"] == gui.ALERTS
     assert out["saved"]
     assert out["path"] == str(appdata / "data" / "一场" / "原始数据" / "西区")
@@ -345,7 +345,7 @@ def test_farm_task_downloads_each_site_then_monitors(appdata, monkeypatch):
     assert code == 1                                     # one file failed
     root = appdata / "data" / "一场" / "原始数据"
     assert [c[:2] for c in calls] == [("301", str(root / "西区")), ("101 102", str(root))]
-    assert {c[3:] for c in calls} == {(7, False)}         # the days missed in the last week too
+    assert {c[3:] for c in calls} == {(30, False)}        # the days missed in the last month too
     assert monitored == ["一场"]
     log = (appdata / "appdata" / "tidyppt-station" / "logs" / "全场.log").read_text(encoding="utf-8")
     assert "站点 1/2：西区" in log and "完成。2/2 个站点，有数据 2 个，无数据 0 个，失败 1 个。" in log
@@ -413,7 +413,7 @@ def test_every_page_fits_the_smallest_window(appdata):
         root = app.root
         width, height = root.minsize()
         root.geometry(f"{width}x{height}")
-        for page in range(4):
+        for page in range(5):
             app.tabs.select(page)
             root.update()
             todo = [app.tabs.nametowidget(app.tabs.select())]
