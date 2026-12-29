@@ -29,7 +29,7 @@ from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import alertlog, batches, export, guide, runlog, runstats, settings, theme, update
+from . import alertlog, alerttasks, batches, export, guide, runlog, runstats, settings, theme, update
 from .progress import ProgressTable
 from .statspage import StatsPage
 
@@ -167,6 +167,9 @@ class AlertPanel(sdd_gui.AlertPanel):
             state, style = "定时删除已暂停", "StripMuted"
         else:
             state, style = f"✓ 定时删除已开启，每 {entry.get('minutes')} 分钟", "StripOk"
+        others = len(self.others_on())
+        if others:
+            state += f"（另有 {others} 个站点开着）"
         self.state_label.configure(text=state, style=f"{style}.TLabel")
         self.today_text.set(self.task_text.get().partition("。")[2].replace("。", "　") or "还没有运行过")
         for item in self.day_tree.get_children():
@@ -197,11 +200,35 @@ class AlertPanel(sdd_gui.AlertPanel):
     def open_log(self):
         self.app.open_window_log(sdd_gui.ALERTS_LOG, "还没有在窗口里检查过系统关注。定时删除的日志在“所有定时任务…”里查看。")
 
+    def others_on(self) -> list[str]:
+        """The other sites whose 定时删除 is on."""
+        return [s.get("profile", "") for s in self.config.alert_schedules
+                if s.get("name") != self.task_name() and not s.get("paused")]
+
+    def schedule_off(self):
+        """Close the task of this site. When it has none, show the tasks there are."""
+        from tkinter import messagebox
+
+        name, site = self.task_name(), self.profile.get().strip()
+        known = any(s.get("name") == name for s in self.config.alert_schedules)
+        try:
+            removed = alerttasks.remove(name)
+        except (RuntimeError, OSError) as error:
+            messagebox.showwarning("没有关闭定时", str(error), parent=self.win)
+            return None
+        self.config.remove_alert_schedule(name)
+        self.config.save()
+        self.refresh()
+        others = self.others_on()
+        if known or removed:
+            self.append(f"已关闭站点“{site}”的定时删除。"
+                        + (f"还开着的站点：{'、'.join(others)}，在“所有定时任务…”里可以一起删除。" if others else ""))
+            return None
+        self.append(f"站点“{site}”没有开启定时删除。所有站点的任务在打开的窗口里，选中后点“删除”。")
+        return self.manage_tasks()
+
     def manage_tasks(self):
-        dialog = super().manage_tasks()
-        dialog.win.geometry("960x620")
-        theme.align_headings(dialog.tree, dialog.runs)
-        return dialog
+        return alerttasks.TaskDialog(self)
 
 
 class ClearRecords:
@@ -1104,11 +1131,31 @@ class StationApp(sdd_gui.App):
 
     def delete_profile(self):
         site = self.v["profile"].get().strip()
+        existed = self.config.profile(site) is not None
         super().delete_profile()
         if self.config.profile(site) is None and site in self.station.get("farms", {}):
             self.station["farms"].pop(site)
             self.save_station()
         self.fill_sites()
+        if existed and self.config.profile(site) is None:
+            self.close_alert_task(site)
+
+    def close_alert_task(self, site: str):
+        """The site is deleted: its 定时删除 could not log in any more, and 系统关注 no longer offers the site."""
+        from tkinter import messagebox
+
+        name = alerttasks.PREFIX + site
+        if not any(s.get("name") == name for s in self.config.alert_schedules):
+            return
+        try:
+            alerttasks.remove(name)
+        except (RuntimeError, OSError) as error:
+            messagebox.showwarning("定时删除没有关闭", str(error), parent=self.root)
+            return
+        self.config.remove_alert_schedule(name)
+        self.config.save()
+        self.refresh_schedule_count()
+        self.alerts.refresh()
 
     # ------------------------------------------------------------------ download -> monitor
     def checked_job(self, need_dates: bool = True):
