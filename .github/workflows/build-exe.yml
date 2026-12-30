@@ -25,6 +25,15 @@ jobs:
           python-version: "3.12.10"   # part of the runtime, see packaging/versions.txt
       - run: pip install -c packaging/versions.txt ".[exe,test]"
       - run: pytest -q -rs
+      - name: How fast the window is, beside the main branch
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin main
+          git worktree add main-branch FETCH_HEAD
+          python packaging/speed.py main-branch | ForEach-Object { Write-Output "::notice title=speed (ms)::$_" }
+          if ($LASTEXITCODE) { exit 1 }
+          git worktree remove --force main-branch
       - run: pyinstaller --noconfirm packaging/tidyppt-station.spec
       - run: python packaging/make_app.py
       - name: Self-test of the exe (window, browsers, monitor)
@@ -33,6 +42,18 @@ jobs:
           $p = Start-Process -Wait -PassThru -FilePath "dist/tidyppt-station/tidyppt-station.exe" -ArgumentList "selftest", "--out", "selftest"
           Get-Content selftest/tidyppt-station-selftest.txt -Encoding utf8 | ForEach-Object { Write-Output "::notice title=selftest::$_" }
           if ($p.ExitCode -ne 0) { Write-Output "::error title=selftest::exit code $($p.ExitCode)"; exit 1 }
+      - name: How long the exe takes to open, beside the last release
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONIOENCODING: utf-8
+        run: |
+          gh release download --pattern tidyppt-station-windows.zip --dir speed-release
+          Expand-Archive speed-release/tidyppt-station-windows.zip speed-release
+          python packaging/startup.py dist/tidyppt-station speed-release/tidyppt-station | ForEach-Object { Write-Output "::notice title=startup (ms)::$_" }
+          if ($LASTEXITCODE) { exit 1 }
+          Remove-Item -Recurse -Force speed-release
       - name: The exe downloads into the farm's folder, then runs the monitor
         shell: pwsh
         run: |

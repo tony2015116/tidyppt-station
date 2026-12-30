@@ -10,14 +10,16 @@ import threading
 
 from . import runlog, runstats, theme
 from .runstats import DOWNLOAD, MONITOR, NAMES, STATES
+from .skins import Tags
 
 COLORS = {"ok": "day_ok", "late": "day_late", "fail": "day_fail", "off": "day_off", None: "day_none"}     # in theme.C
 RANGES = ((7, "近7天"), (30, "近30天"), (90, "近90天"))
+TAGS = {"成功": "Ok", "已补上": "Info", "失败": "Bad", "没运行": "Muted"}
 ALL = "全部批次"
 STATS = 3               # this page in the bar at the top
 TABLES = {
-    "失败和没运行": (("日期", 90), ("项目", 75), ("批次", 70), ("测定站", 95), ("数据日期", 105), ("原因", 300), ("现在", 185)),
-    "每日汇总": (("日期", 90), ("数据下载", 80), ("有数据", 60), ("无数据", 60), ("失败", 50), ("数据监控", 80), ("警报", 50),
+    "失败和没运行": (("日期", 104), ("项目", 75), ("批次", 70), ("测定站", 95), ("数据日期", 105), ("原因", 300), ("现在", 185)),
+    "每日汇总": (("日期", 104), ("数据下载", 80), ("有数据", 60), ("无数据", 60), ("失败", 50), ("数据监控", 80), ("警报", 50),
              ("说明", 400)),
     "按批次": (("批次", 90), ("站点", 130), ("成功", 70), ("已补上", 70), ("失败", 70), ("没运行", 70), ("最近一次失败", 110),
             ("失败最多的测定站", 260)),
@@ -160,10 +162,12 @@ class StatsPage:
         self.days = 30
         self.farm, self.batch = tk.StringVar(), tk.StringVar(value=ALL)
         self.head_text, self.note = tk.StringVar(), tk.StringVar()
-        page = ttk.Frame(parent, padding=(14, 12, 14, 10))
+        page = ttk.Frame(parent, padding=(14, 12, 14, 10), style="Ground.TFrame")
         page.pack(fill="both", expand=True)
 
-        strip = theme.Strip(page)
+        card = theme.Card(page)
+        card.outer.pack(fill="x")
+        strip = theme.Strip(card.line(pady=(4, 6)))
         strip.label("场", "StripMuted")
         self.farm_box = strip.add(ttk.Combobox(strip.frame, textvariable=self.farm, state="readonly", width=12))
         self.farm_box.bind("<<ComboboxSelected>>", lambda e: self.show_farm(self.farm.get()))
@@ -178,23 +182,23 @@ class StatsPage:
         strip.line()
         strip.label("按运行的日期统计，窗口里和定时运行的都算", "StripMuted")
 
-        outer, box = theme.boxed(page, padding=(14, 10))
-        outer.pack(fill="x", pady=(10, 0))
-        self.cells = DayCells(box, self.pick)
+        tk.Frame(card.outer, bg=theme.C["border"], height=1).pack(fill="x", padx=1)
+        self.cells = DayCells(card.line(pady=(10, 4)), self.pick)
         self.cells.canvas.pack(fill="x")
 
         # from the bottom up, so that a low window shrinks the table and not the buttons
-        bottom = ttk.Frame(page)
+        bottom = ttk.Frame(page, style="Ground.TFrame")
         bottom.pack(side="bottom", fill="x", pady=(10, 0))
-        self.fill_button = ttk.Button(bottom, text="补下选中的", style="Main.TButton", command=self.fill,
+        self.fill_button = ttk.Button(bottom, text="补下选中的", style="Ground.Main.TButton", command=self.fill,
                                       state="disabled")
         self.fill_button.pack(side="right")
-        self.log_button = ttk.Button(bottom, text="查看当天日志", command=self.open_log)
+        self.log_button = ttk.Button(bottom, text="查看当天日志", style="Ground.TButton", command=self.open_log)
         self.log_button.pack(side="right", padx=8)
-        ttk.Button(bottom, text="导出表格", command=self.export).pack(side="right")
-        ttk.Label(bottom, textvariable=self.note, style="Muted.TLabel").pack(side="left")
-        head = ttk.Frame(page)
-        head.pack(fill="x", pady=(12, 0))
+        ttk.Button(bottom, text="导出表格", style="Ground.TButton", command=self.export).pack(side="right")
+        ttk.Label(bottom, textvariable=self.note, style="Ground.Muted.TLabel").pack(side="left")
+        card = theme.Card(page)
+        card.outer.pack(fill="both", expand=True, pady=(12, 0))
+        head = card.line(pady=(4, 2))
         ttk.Label(head, text="明细", style="Section.TLabel").pack(side="left")
         self.head_label = ttk.Label(head, textvariable=self.head_text, style="Strong.TLabel")
         self.head_label.pack(side="left", padx=(12, 0))
@@ -202,8 +206,8 @@ class StatsPage:
         self.hint = ttk.Label(head, text="点上面的一格，只看那一天", style="Muted.TLabel")
         self.hint.pack(side="right")
 
-        self.tabs = ttk.Notebook(page)
-        self.tabs.pack(fill="both", expand=True, pady=(6, 0))
+        self.tabs = ttk.Notebook(card.wide())
+        self.tabs.pack(fill="both", expand=True)
         self.trees, self.sorters = {}, []
         self.missing_days: dict[str, set[str]] = {}      # site -> the data days that are not complete
         self.missing_farms: dict[str, int] = {}          # farm -> how many stations wait for data
@@ -216,11 +220,10 @@ class StatsPage:
                 tree.column(name, width=width, minwidth=40, anchor="w",
                             stretch=name in ("原因", "说明", "失败最多的测定站"))
             scroll = ttk.Scrollbar(frame, command=tree.yview)
-            tree.configure(yscrollcommand=scroll.set)
-            scroll.pack(side="right", fill="y")
+            tree.configure(yscrollcommand=Tags(tree, {name: TAGS.get for name in ("数据下载", "数据监控", "项目") if name in tree["columns"]}).scroll(scroll))
+            scroll.pack(side="right", fill="y", padx=(0, 3), pady=2)
             tree.pack(side="left", fill="both", expand=True)
-            tree.tag_configure("fail", foreground=theme.C["bad"], background=theme.C["bad_bg"])
-            tree.tag_configure("off", foreground=theme.C["muted"], background=theme.C["off_bg"])
+            tree.tag_configure("off", foreground=theme.C["muted"])
             tree.bind("<<TreeviewSelect>>", lambda e: self.selected())
             self.sorters.append(theme.Sorter(tree))
         self.rows: dict[str, runstats.Row] = {}

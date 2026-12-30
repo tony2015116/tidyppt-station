@@ -10,9 +10,11 @@ import json
 from pathlib import Path
 
 from . import runlog, settings, theme
+from .skins import Tags
 
 COLUMNS = (("级别", 64), ("新/持续", 84), ("测定站", 70), ("猪", 100), ("情况", 110), ("说明", 520))
-LEVELS = {"严重": "bad", "警告": "warn", "待确认": "wait"}      # tags, and the order of the rows
+LEVELS = {"严重": "bad", "警告": "warn", "待确认": "wait"}      # and the order of the rows
+TAGS = {"严重": "Bad", "警告": "Warn", "待确认": "Muted"}
 CARDS = (("bad", "严重", "bad"), ("warn", "警告", "warn"), ("wait", "待确认", "muted"), ("stations", "测定站", "text"),
          ("pigs", "当天来吃过料的猪", "text"), ("feed", "头均采食", "text"))
 
@@ -61,37 +63,36 @@ def load(farm: str) -> dict | None:
 class ResultView:
     """Six numbers in a row, and the alerts under them, the severe ones first."""
 
-    def __init__(self, app, parent, on_open):
+    def __init__(self, app, parent, card, on_open):
+        """parent: where the numbers go; card: the one for the alerts."""
         tk, ttk = app.tk, app.ttk
         self.summary: dict | None = None
         self.shown = False
-        self.cards = ttk.Frame(parent)
-        self.cards.pack(fill="x", pady=(0, 8))
+        self.cards = ttk.Frame(parent, style="Ground.TFrame")
+        self.cards.pack(fill="x", pady=(10, 0))
         self.numbers = {}
         for i, (key, title, color) in enumerate(CARDS):
-            outer, inside = theme.boxed(self.cards, padding=(14, 6))
-            outer.grid(row=0, column=i, sticky="ew", padx=(8 if i else 0, 0))
+            small = theme.Card(self.cards)
+            small.outer.grid(row=0, column=i, sticky="ew", padx=(10 if i else 0, 0))
+            inside = small.line(pady=(1, 0), padx=14)
             self.cards.columnconfigure(i, weight=1, uniform="card")
             var = tk.StringVar(value="–")
             label = ttk.Label(inside, textvariable=var, style="Number.TLabel", foreground=theme.C["faint"])
             label.pack(anchor="w")
             ttk.Label(inside, text=title, style="Muted.TLabel").pack(anchor="w")
             self.numbers[key] = (var, label, color)
-        self.detail = ttk.Label(parent, style="Muted.TLabel", justify="left")      # a long 说明 does not fit in its cell
-        self.detail.pack(side="bottom", fill="x", pady=(6, 0))
+        self.detail = ttk.Label(card.outer, style="Muted.TLabel", justify="left")      # a long 说明 does not fit in its cell
+        self.detail.pack(side="bottom", fill="x", padx=16, pady=(6, 7))
         self.detail.bind("<Configure>", lambda e: self.detail.configure(wraplength=str(max(100, e.width - 4))))
-        self.outer, inside = theme.boxed(parent, padding=0)
-        self.outer.pack(fill="both", expand=True)
+        inside = card.wide()
         self.tree = tree = ttk.Treeview(inside, columns=[c for c, _ in COLUMNS], show="headings", height=3,
                                         selectmode="browse")
         for name, width in COLUMNS:
             tree.heading(name, text=name, anchor="w")
             tree.column(name, width=width, minwidth=40, anchor="w", stretch=name == "说明")
-        for tag, ink, ground in (("bad", "bad", "bad_bg"), ("warn", "warn", "warn_bg"), ("wait", "muted", "off_bg")):
-            tree.tag_configure(tag, foreground=theme.C[ink], background=theme.C[ground])
         scroll = ttk.Scrollbar(inside, command=tree.yview)
-        tree.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
+        tree.configure(yscrollcommand=Tags(tree, {"级别": TAGS.get}).scroll(scroll))
+        scroll.pack(side="right", fill="y", padx=(0, 3), pady=2)
         tree.pack(side="left", fill="both", expand=True)
         tree.bind("<Double-1>", lambda e: on_open() if tree.identify_row(e.y) else None)
         tree.bind("<<TreeviewSelect>>", lambda e: self.explain())
