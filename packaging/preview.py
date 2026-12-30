@@ -72,7 +72,6 @@ def shot(app, window):
     if mode in ("download", "settings", "calendar"):
         app.v["download_path"].set("D:/测定站数据")
     elif mode == "monitor":     # the folder of a user, not of this computer
-        app.monitor.out_text.set("D:/测定站数据/一场/监控结果")
         app.stats_text["数据监控"].set("近30天　成功 26 天 · 已补上 4 天 · 失败 0 天 · 没运行 0 天")
         log = app.monitor.log
         log.configure(state="normal")

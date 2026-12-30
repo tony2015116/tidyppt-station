@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.17</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.18</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -117,14 +117,14 @@
   <div class="two" id="tab-monitor" style="margin-top:48px">
     <div>
       <h3>3. 数据监控</h3>
-      <p>选一个场，点“运行监控”。原始数据和监控结果两个文件夹跟随设置页签的数据文件夹，不用另选；点“原始数据文件夹”“监控结果文件夹”直接打开。</p>
+      <p>选一个场，点“运行监控”。原始数据和监控结果两个文件夹跟随设置页签的数据文件夹，不用另选；点最上面一行的“原始数据”“监控结果”直接打开。</p>
       <ul>
         <li>顶部显示这个场的每个站点今天是否已下载（✓ 已下载 / ○ 还没下载 / ○ 定时已暂停）。</li>
         <li><b>监控设置</b>（点标题可以收起）：监控天数、低采食阈值、站采食下降报警、个体采食骤降、未识别报警、站号位数、测定站类型、监控到哪天、测定日期，表格格式选 Excel 或 CSV。</li>
         <li><b>站号位数</b>（默认 2）：测定站编号末尾几位是栏里的站号，前面是栋号。<code>201</code> 是 2 栋 1 号，<code>1201</code> 是 12 栋 1 号；编号规则不同时在这里改。</li>
-        <li><b>离场猪名单…</b>：死亡、淘汰或转出的猪写进名单后不再报警。</li>
+        <li><b>猪只登记 → 离场猪…</b>：死亡、淘汰或转出的猪写进名单后不再报警。</li>
         <li><b>换站的猪</b>：转栏、调到别的测定站的猪自动认出来，不用登记。这头猪算在现在的测定站，报告首页的“换站的猪”列出它去过哪几台站、哪天换的、换站前后各吃多少。见<a href="results.html#moved">换站的猪</a>。</li>
-        <li><b>换耳标登记…</b>：掉了耳标、补打新耳标的猪，每补打一次写一行，新旧耳标号按一头猪算。见<a href="results.html#retag">换耳标登记</a>。</li>
+        <li><b>猪只登记 → 换耳标…</b>：掉了耳标、补打新耳标的猪，每补打一次写一行，新旧耳标号按一头猪算。见<a href="results.html#retag">换耳标登记</a>。</li>
         <li><b>导出合并数据…</b>：把全场各测定站、各天的数据合并成 CSV，给 R 包 tidypptsda 或 Excel 用。见<a href="#export">导出合并数据</a>。</li>
         <li><b>监控结果</b>：运行后直接显示严重、警告、待确认各几条，测定站几台、当天来吃过料的猪几头、头均采食，下面的表格列出每条警报，严重的在最前面。点一行看完整说明，双击打开报告，点表头排序。定时任务监控的结果，打开程序也能看到。“运行信息”平时只显示最新一行，点一下展开。</li>
         <li>完成后“打开报告”看 <code>index.html</code>，“打开结果文件夹”找 <code>monitor.xlsx</code>。</li>
@@ -358,7 +358,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.17 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.18 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 

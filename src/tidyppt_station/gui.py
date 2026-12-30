@@ -397,7 +397,7 @@ class MonitorPanel(sdm_gui.App):
         self.v_station, self.v_format = tk.StringVar(value=s["station"]), tk.StringVar(value=s["format"])
         self.v_end, self.v_time = tk.StringVar(value=s.get("end_date", "")), tk.StringVar(value=s["time"])
         self.farm = tk.StringVar(value=st.station["monitor_farm"])
-        self.auto_text, self.sites_text, self.out_text = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.auto_text, self.sites_text = tk.StringVar(), tk.StringVar()
         self.starts_text, self.when = tk.StringVar(), tk.StringVar()
         self.status = tk.StringVar(value="选择场，然后点“运行监控”；下载完成后也会自动运行。")
         page = ttk.Frame(holder, padding=PAGE, style="Ground.TFrame")
@@ -416,7 +416,12 @@ class MonitorPanel(sdm_gui.App):
         # 全场下载完自动监控 is set on 数据下载 only; here it is shown
         strip.label(self.auto_text, "StripMuted")
         strip.line()
-        strip.label(self.out_text, "StripMuted")
+        strip.label("打开", "StripMuted")
+        self.folder_links = {}
+        for text, var in (("原始数据", self.v_data), ("监控结果", self.v_out)):
+            link = self.folder_links[text] = strip.label(text, "StripLink")
+            link.configure(cursor="hand2")
+            link.bind("<Button-1>", lambda e, v=var: self.open_dir(v.get()))
         st.auto_monitor.trace_add("write", lambda *_: self.show_farm())
         tk.Frame(card.outer, bg=theme.C["border"], height=1).pack(fill="x", padx=1)
         self._build_settings(card.line(pady=(6, 0)))
@@ -454,11 +459,6 @@ class MonitorPanel(sdm_gui.App):
         head.pack(fill="x")
         self.fold = ttk.Label(head, style="Section.TLabel", cursor="hand2")
         self.fold.pack(side="left")
-        ttk.Button(head, text="离场猪名单…", style="Small.TButton", command=self.edit_removed).pack(side="right")
-        ttk.Button(head, text="换耳标登记…", style="Small.TButton", command=self.edit_retags).pack(side="right", padx=(0, 6))
-        for text, var in (("监控结果文件夹", self.v_out), ("原始数据文件夹", self.v_data)):
-            ttk.Button(head, text=text, style="Small.TButton", command=lambda v=var: self.open_dir(v.get())).pack(
-                side="right", padx=(0, 6))
         self.fold_text = ttk.Label(head, style="Muted.TLabel", cursor="hand2")
         self.fold_text.pack(side="left", padx=(12, 0))
         for label in (self.fold, self.fold_text):
@@ -466,7 +466,7 @@ class MonitorPanel(sdm_gui.App):
         self.fields = grid = ttk.Frame(box)
 
         def field(row, column, label, widget, unit=""):
-            left = 28 if column else 0
+            left = 20 if column else 0
             ttk.Label(grid, text=label).grid(row=row, column=3 * column, sticky="w", padx=(left, 8), pady=3)
             widget.grid(row=row, column=3 * column + 1, sticky="w", pady=3)
             ttk.Label(grid, text=unit, style="Muted.TLabel").grid(row=row, column=3 * column + 2, sticky="w", padx=(6, 0))
@@ -483,19 +483,25 @@ class MonitorPanel(sdm_gui.App):
         ttk.Label(grid, text="监控到哪天").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=3)
         last = date_field(grid, self.v_end, 11, latest=yesterday, empty="留空")
         last.grid(row=2, column=1, columnspan=2, sticky="w", pady=3)
-        ttk.Label(last, text="留空 = 数据的最后一天", style="Muted.TLabel").pack(side="left", padx=(8, 0))
+        ttk.Label(last, text="留空 = 最后一天", style="Muted.TLabel").pack(side="left", padx=(8, 0))
         field(2, 1, "测定站类型", ttk.Combobox(grid, textvariable=self.v_station, state="readonly", width=8,
                                           values=list(sdm_gui.STATION_CHOICES)))
         kinds = ttk.Frame(grid)
         ttk.Radiobutton(kinds, text="Excel", value="xlsx", variable=self.v_format).pack(side="left")
         ttk.Radiobutton(kinds, text="CSV", value="csv", variable=self.v_format).pack(side="left", padx=(8, 0))
-        ttk.Label(grid, text="表格格式").grid(row=2, column=6, sticky="w", padx=(28, 8), pady=3)
+        ttk.Label(grid, text="表格格式").grid(row=2, column=6, sticky="w", padx=(20, 8), pady=3)
         kinds.grid(row=2, column=7, columnspan=2, sticky="w")
         ttk.Label(grid, text="测定日期").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=3)
-        starts = ttk.Frame(grid)
-        starts.grid(row=3, column=1, columnspan=8, sticky="w", pady=3)
+        starts = ttk.Frame(grid)        # as wide as the columns above, however long its text is
+        starts.pack_propagate(False)
+        starts.grid(row=3, column=1, columnspan=5, sticky="nswe", pady=3)
         ttk.Button(starts, text="按批次设置…", style="Small.TButton", command=self.edit_starts).pack(side="left")
         ttk.Label(starts, textvariable=self.starts_text, style="Muted.TLabel").pack(side="left", padx=(10, 0))
+        ttk.Label(grid, text="猪只登记").grid(row=3, column=6, sticky="w", padx=(20, 8), pady=3)
+        pigs = ttk.Frame(grid)
+        pigs.grid(row=3, column=7, columnspan=2, sticky="w", pady=3)
+        ttk.Button(pigs, text="换耳标…", style="Small.TButton", command=self.edit_retags).pack(side="left")
+        ttk.Button(pigs, text="离场猪…", style="Small.TButton", command=self.edit_removed).pack(side="left", padx=(6, 0))
         for var in (self.v_days, self.v_low, self.v_unid, self.v_drop, self.v_pigdrop, self.v_end):
             var.trace_add("write", lambda *_: self._draw_fold())
         self.settings_open = bool(self.station.station["monitor_settings_open"])
@@ -546,18 +552,20 @@ class MonitorPanel(sdm_gui.App):
         if not farm or not root:
             self.v_data.set("")
             self.v_out.set("")
-            self.out_text.set("")
             self.sites_text.set("先在“设置”页签保存站点并选数据文件夹")
             return
         sites = settings.sites_of(farm, st.profile_names(), st.station) or [farm]
         self.v_data.set(str(Path(root) / farm / settings.RAW))
         self.v_out.set(str(settings.results_folder(root, farm)))
-        self.out_text.set(short_path(self.v_out.get()))
         self.auto_text.set("✓ 下载完自动监控" if st.auto_monitor.get() else "下载完不自动监控")
         paused = settings.paused_sites(st.config.schedules)
-        self.sites_text.set("　".join(
-            f"{site} " + ("✓ 已下载" if settings.downloaded_today("site", site) else
-                          "○ 定时已暂停" if site in paused else "○ 还没下载") for site in sites))
+        got = {site: settings.downloaded_today("site", site) for site in sites}
+        text = "　".join(f"{site} " + ("✓ 已下载" if got[site] else "○ 定时已暂停" if site in paused else "○ 还没下载")
+                        for site in sites)
+        if len(text) > 24:      # many sites: the links after it stay in the window
+            left = list(got.values()).count(False)
+            text = f"{len(sites)} 个站点，" + (f"{left} 个还没下载" if left else "都 ✓ 已下载")
+        self.sites_text.set(text)
 
     def show_results(self, farm: str) -> None:
         """What the last monitor of the farm found, here or by a scheduled task."""

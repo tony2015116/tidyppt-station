@@ -38,7 +38,7 @@
 <section id="files"><div class="wrap two wide">
   <div>
     <h2>结果文件夹里有什么</h2>
-    <p>每个场一个“监控结果”文件夹，就在设置页签选的数据文件夹里（数据监控页签的“监控结果文件夹”按钮也能直接打开它）。每运行一次，按<b>监控的最后一天</b>建一个日期文件夹；同一天再运行会覆盖这一天的结果。</p>
+    <p>每个场一个“监控结果”文件夹，就在设置页签选的数据文件夹里（数据监控页签最上面一行的“监控结果”也能直接打开它）。每运行一次，按<b>监控的最后一天</b>建一个日期文件夹；同一天再运行会覆盖这一天的结果。</p>
     <dl class="cols">
       <dt>index.html</dt><dd>报告。双击用浏览器打开，第一页是总览，后面每台测定站一页。图也在这个文件里，可以单独发给别人。</dd>
       <dt>monitor.xlsx</dt><dd>Excel 工作簿，16 个工作表，带色阶。设置里“表格格式”选 CSV 时改为 6 个 CSV 文件。</dd>
@@ -412,7 +412,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
     <h2>离场猪名单</h2>
     <p>死亡、淘汰或转出的猪会一直报“没有访问”或“长期未访问”。把它们的耳标号写进名单，下次监控就不再报警，报告的猪表里状态显示“已离场”。</p>
     <ol>
-      <li>在数据监控页签点“离场猪名单…”，打开这个场的 <code>监控结果\离场猪.txt</code>（第一次会自动建好并带说明）。</li>
+      <li>在数据监控页签的监控设置里点“猪只登记”的“离场猪…”，打开这个场的 <code>监控结果\离场猪.txt</code>（第一次会自动建好并带说明）。</li>
       <li>每行写一个耳标号，后面可以写日期和原因。</li>
       <li>保存，再点“运行监控”。</li>
     </ol>
@@ -429,7 +429,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
 <section id="retag"><div class="wrap two wide">
   <div>
     <h2>换耳标登记</h2>
-    <p>猪掉了电子耳标、补打了新耳标，程序会把新号当成另一头猪。在数据监控页签点“换耳标登记…”登记后，新旧耳标号按一头猪算，用现在的耳标号显示。</p>
+    <p>猪掉了电子耳标、补打了新耳标，程序会把新号当成另一头猪。在数据监控页签的监控设置里点“猪只登记”的“换耳标…”登记后，新旧耳标号按一头猪算，用现在的耳标号显示。</p>
     <ol>
       <li>每补打一次写一行：旧耳标号、新耳标号、补打日期。</li>
       <li>同一头猪又掉了又补打，再写一行，旧号写上一次补打的号。</li>
@@ -461,7 +461,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.6.0 · tidyppt-station 0.3.17</span>
+  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.6.0 · tidyppt-station 0.3.18</span>
   <span><a href="index.html">使用说明</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 </body>

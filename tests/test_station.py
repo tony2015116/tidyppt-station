@@ -939,3 +939,36 @@ def test_report_tells_a_missing_download_from_a_stopped_station(appdata):
     assert alert() == ("warning", "station_not_downloaded")
     _csv(raw / "EmptyCSVs" / "101" / "location101_2024-05-24data_2024-05-25download.csv", "a,b\n")
     assert alert() == ("danger", "station_down")       # the site was asked and has nothing
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_the_folder_links_stay_in_a_narrow_window(appdata, monkeypatch):
+    from tidypptsdd.config import Config, Profile
+    from tidyppt_station import gui, settings
+
+    names = [f"第{n}测定场东区" for n in "一二三四五"]
+    Config(profiles=[Profile(name=n, url="http://a", username="a") for n in names], active_profile=names[0],
+           download_path=str(appdata / "data")).save()
+    settings.save({**settings.load(), "farms": dict.fromkeys(names, "总场")})
+    opened, out = [], {}
+
+    def ready(app):
+        def go():
+            try:
+                app.root.geometry("960x640")
+                app.tabs.select(gui.MONITOR)
+                app.monitor.show_farm("总场")
+                app.root.update()
+                out["sites"] = app.monitor.sites_text.get()
+                for name, link in app.monitor.folder_links.items():
+                    out[name] = link.winfo_width() >= link.winfo_reqwidth() > 1
+                    link.event_generate("<Button-1>")
+            finally:
+                app.root.destroy()
+        app.root.after(100, go)
+
+    monkeypatch.setattr(gui.MonitorPanel, "open_dir", staticmethod(lambda path: opened.append(Path(path).name)))
+    gui.run_gui(on_ready=ready)
+    assert out["原始数据"] and out["监控结果"], out
+    assert out["sites"] == "5 个站点，5 个还没下载"
+    assert opened == ["原始数据", "监控结果"]
