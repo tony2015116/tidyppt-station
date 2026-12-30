@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.13</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.14</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -148,6 +148,8 @@
         <li><b>失败</b>（红）：有测定站没下载成功，现在还缺；或监控没有完成。</li>
         <li><b>没运行</b>（灰）：定时任务没有运行，例如电脑没开机；监控因为没有全部下载完而没有开始，也算没运行。</li>
         <li><b>失败和没运行</b>：哪天、哪个批次、哪台测定站、缺哪天的数据、什么原因、现在补上了没有。选中还缺的行，点“补下选中的”重新下载。</li>
+        <li><b>按数据日期</b>：在上面切换。这时一格是一天的数据，不管哪天下载、手动还是自动。横条里绿色是所有测定站都有，黄色是只有一部分有，红色是都没有；监控那一行，黄色是监控以后又补了数据，要再监控一次。</li>
+        <li><b>测定站明细</b>（按数据日期）：一行是情况相同的几台测定站，也可以改成每台一行，缺得多的在前面，红格就是缺的那天。始测日期以前和结测日期以后不算缺；没填始测日期的，从这个场最早的一份数据算起。点“补下缺的数据”一次下载所有缺的，只看某一天时只下载那天缺的。</li>
         <li><b>查看当天日志</b>打开选中那天的全部日志；<b>导出表格</b>把当前表格存成 CSV。</li>
         <li>窗口右上角的小标签显示程序在做什么（空闲、下载中和进度、监控中），在哪个页签都能看到。</li>
         <li>还有数据没补上时，窗口顶部的“运行统计”旁边显示红点，数字是还缺数据的测定站台数。</li>
@@ -155,6 +157,7 @@
       <p>从 0.3.3 版开始记录。更早的日子按已保存的文件推算：有文件是那天下载的就算成功，看不到当时的失败原因；浅灰的空格子表示没有记录。自己从网站下载的文件，要和程序保存的文件名、位置一致才算补上。</p>
     </div>
     <figure><img class="shot" src="img/stats.png" alt="运行统计页签：每天一格，下面是失败和没运行的明细" loading="lazy" width="1080" height="760"><figcaption>运行统计：近 30 天（示例数据）</figcaption>
+      <img class="shot" style="margin-top:16px" src="img/stats-days.png" alt="运行统计按数据日期：每行是测定站，每列是一天的数据，红格是缺的" loading="lazy" width="1080" height="760"><figcaption>按数据日期：哪台测定站缺哪天的数据</figcaption>
       <img class="shot" style="margin-top:16px" src="img/stats-dark.png" alt="深色模式的运行统计页签" loading="lazy" width="1080" height="760"><figcaption>深色模式</figcaption></figure>
   </div>
 
@@ -352,7 +355,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.13 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.14 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 

@@ -492,3 +492,161 @@ def test_stats_page(farm, monkeypatch, tmp_path):
     assert out["typed"] == ("一场", "999")
     assert "batch1,102" in (tmp_path / "x.csv").read_text(encoding="utf-8-sig")
     assert [r["how"] for r in runlog.read() if r["kind"] == "download" and not r["task"]] == ["手动", "手动"]
+
+
+# ---------------------------------------------------------------- 按数据日期
+
+def data_days(farm, days=5, batch="", now=NOW, **station):
+    from tidyppt_station import datadays, settings
+
+    s = {**settings.load(), **station}
+    return datadays.compute(farm.root, "一场", farm.config, s, sorted(farm.records, key=lambda r: r["at"]), days, batch, now)
+
+
+def data_states(r):
+    return [d.download for d in r.days], [d.monitor for d in r.days]
+
+
+def stamp(farm, n, time="08:00:00"):
+    """All files were written n days ago."""
+    for file in farm_folder(farm).parent.rglob("*.csv"):
+        moment = dt.datetime.fromisoformat(at(n, time)).timestamp()
+        os.utime(file, (moment, moment))
+
+
+def test_days_of_one_download_by_hand(farm):
+    """Several days fetched on one day: each data day counts, whoever downloaded it."""
+    farm.run(0, "", how="手动", days=[day(n) for n in (3, 2, 1)], **{"一场": ["101", "102"]})
+    farm.run(0, "", how="手动", days=[day(1)], **{"西区": ["301", "302"]})
+    stamp(farm, 0)
+    farm.monitor(0)
+    r = data_days(farm)
+    assert data_states(r) == ([None, None, "part", "part", "ok"], [None, None, "ok", "ok", "ok"])
+    assert r.count("数据下载") == {"ok": 1, "part": 2, "miss": 0}
+    assert r.missing() == [("西区", s, day(n)) for s in ("301", "302") for n in (3, 2)]
+    assert [[s.name for s in group] for group in r.rows()] == [["301", "302"], ["101", "102"]]
+    assert len(r.rows(merged=False)) == 4 and len(r.rows(day=day(1))) == 0
+    assert data_states(data_days(farm, batch="batch1"))[0] == [None, None, "ok", "ok", "ok"]
+
+    farm.file("西区", "301", day(3), day(0))           # came after the monitor (its time is now)
+    assert data_states(data_days(farm))[1] == [None, None, "part", "ok", "ok"]
+
+
+def test_test_dates_limit_what_is_missing(farm):
+    farm.good(4, 3, 2, 1, 0)
+    farm.file("一场", "101", day(3), day(2), cut=True)
+    farm.file("一场", "102", day(3), day(2), rows=0)
+    r = data_days(farm, 8, batch_starts={"batch1": day(7)}, batch_ends={"batch2": day(4)})
+    one, two, three, _ = r.stations
+    assert one.days == [None, "miss", "miss", "ok", "ok", "miss", "ok", "ok"]
+    assert two.days[:3] == [None, "miss", "miss"]
+    assert three.days == [None, None, None, "ok", "ok", None, None, None]
+    assert ("一场", "101", day(7)) in r.missing() and not [u for u in r.missing() if u[0] == "西区"]
+    # stations with other test days are downloaded apart
+    assert len(set(r.spans().values())) == 2
+
+
+def test_batches_after_each_other_on_a_station(farm):
+    """As the monitor has it: the days between two batches are nobody's."""
+    farm.config.schedules = [{"name": "old", "time": "07:30", "profile": "一场", "locations": "101"},
+                             {"name": "new", "time": "07:40", "profile": "一场", "locations": "101"}]
+    dates = {"batch_starts": {"old": day(8), "new": day(3)}, "batch_ends": {"old": day(6)}}
+    (station,) = data_days(farm, 9, **dates).stations
+    assert station.days == [None, "miss", "miss", "miss", None, None, "miss", "miss", "miss"] and station.batch == "new"
+    (station,) = data_days(farm, 9, batch="old", **dates).stations
+    assert station.days == [None, "miss", "miss", "miss", *[None] * 5]
+
+
+def test_paused_and_not_yet_due(farm):
+    farm.good(4, 3, 2, 1)
+    early = NOW.replace(hour=6)             # today's download is still to come
+    r = data_days(farm, now=early)
+    assert data_states(r)[0] == ["ok"] * 4 + [None] and r.days[-1].monitor is None
+    assert data_days(farm).days[-1].download == "miss"
+    farm.config.schedules[0]["paused"] = day(1)
+    farm.config.schedules[1]["paused"] = day(1)
+    assert data_days(farm).days[-1].download is None and not data_days(farm).missing()
+
+
+def test_farm_without_tasks(farm):
+    farm.config.schedules = []
+    assert data_days(farm).stations == []
+    farm.run(0, "", how="手动", **{"一场": ["101"]})
+    assert [(s.name, s.batch, s.days[-1]) for s in data_days(farm).stations] == [("101", "手动", "ok")]
+
+
+def test_names_text():
+    from tidyppt_station.datadays import names_text
+
+    assert names_text(["103", "101", "102", "205"]) == "101-103、205"
+    assert names_text(["1", "3", "5", "A"], 2) == "1、3 等" and names_text([]) == ""
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_data_page(farm, monkeypatch, tmp_path):
+    import time
+    from tkinter import filedialog, messagebox
+
+    from tidypptsdd import gui as sdd_gui
+    from tidypptsdd.config import Profile
+
+    from tidyppt_station import gui, settings
+
+    back = lambda n: (dt.date.today() - dt.timedelta(days=n)).isoformat()  # noqa: E731
+    settings.save({**settings.load(), "batch_starts": {"batch1": back(3), "batch2": back(2)}})
+    for task in farm.config.schedules:
+        task["time"] = ""                  # whatever the time is now, yesterday's data are due
+    farm.config.save()
+    farm.file("一场", "101", back(1), back(0))
+    out, jobs = {}, []
+    monkeypatch.setattr(sdd_gui, "run_download",
+                        lambda job, log, stop: jobs.append((job.locations, job.date_start, job.date_end, job.again)) or (1, 0, []))
+    monkeypatch.setattr(Profile, "password", lambda self: "pw")
+    monkeypatch.setattr(messagebox, "askyesno", lambda *a, **k: out.setdefault("asked", a[1]) or True)
+    for name in ("showinfo", "showwarning"):
+        monkeypatch.setattr(messagebox, name, lambda *a, **k: None)
+    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **k: str(tmp_path / "y.csv"))
+
+    def ready(app):
+        def wait(done):
+            end = time.monotonic() + 15
+            while not done() and time.monotonic() < end:
+                app.root.update()
+                time.sleep(0.02)
+            assert done()
+
+        app.auto_monitor.set(False)
+        app.again.set(True)
+        app.tabs.select(gui.STATS)
+        page = app.stats
+        page.set_mode("data")
+        wait(lambda: page.data.result is not None)
+        app.root.update()
+        out["head"], out["rows"] = page.head_text.get(), len(page.data.grid.rows)
+        page.data.set_merged(False)
+        out["each"] = len(page.data.grid.rows)
+        page.data.grid.tell((29, 0))
+        out["hint"] = page.hint_text.get()
+        page.export()
+        page.data.pick(back(3))
+        out["day"] = page.head_text.get(), len(page.data.grid.rows), len(page.data.tree.get_children())
+        page.show_all()
+        app.look.set("dark")
+        app.set_look()
+        page.fill()
+        wait(lambda: len(jobs) == 2 and app.before_fill is None)
+        out["again"] = app.again.get()
+        page.set_mode("run")
+        out["log_button"] = bool(page.log_button.winfo_manager())
+        page.set_mode("data")
+
+    gui.run_gui(autoclose_ms=300, on_ready=ready)
+    assert out["head"] == "4 台测定站缺数据，一共缺 9 个文件"
+    assert (out["rows"], out["each"]) == (3, 4)
+    assert out["hint"] == f"{back(1)[5:]}　测定站 102：缺"
+    assert out["day"] == (f"只看 {back(3)}：缺 2 台", 2, 1)
+    assert "4 台测定站，一共 9 个文件" in out["asked"]
+    assert sorted(jobs) == [("101 102", back(3), back(1), False), ("301 302", back(2), back(1), False)]
+    assert out["again"] and out["log_button"] and settings.load()["stats_by"] == "data"
+    lines = (tmp_path / "y.csv").read_text(encoding="utf-8-sig").splitlines()
+    assert lines[0].startswith("批次,站点,测定站,缺几天,") and lines[1].endswith("缺,缺,缺") and len(lines) == 5
