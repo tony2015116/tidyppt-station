@@ -650,3 +650,74 @@ def test_data_page(farm, monkeypatch, tmp_path):
     assert out["again"] and out["log_button"] and settings.load()["stats_by"] == "data"
     lines = (tmp_path / "y.csv").read_text(encoding="utf-8-sig").splitlines()
     assert lines[0].startswith("批次,站点,测定站,缺几天,") and lines[1].endswith("缺,缺,缺") and len(lines) == 5
+
+
+@pytest.mark.skipif(not has_display(), reason="no display")
+def test_monitor_after_fill(farm, monkeypatch):
+    """补下 monitors the farm once at its end; it does not wait for the other sites of today."""
+    import time
+    from tkinter import messagebox
+
+    from tidypptsdd import gui as sdd_gui
+    from tidypptsdd.config import Profile
+    from tidypptsdd.downloader import DownloadError
+
+    from tidyppt_station import gui
+
+    monkeypatch.setattr(Profile, "password", lambda self: "pw")
+    for name in ("showinfo", "showwarning"):
+        monkeypatch.setattr(messagebox, name, lambda *a, **k: None)
+    answers, started, out = [], [], {}
+
+    def download(job, log, stop):
+        answer = answers.pop(0)
+        if answer == "stop":
+            stop.set()
+            return 1, 0, []
+        if answer == "error":
+            raise DownloadError("登录失败")
+        return answer
+
+    monkeypatch.setattr(sdd_gui, "run_download", download)
+    monkeypatch.setattr(gui.StationApp, "start_monitor", lambda self, site: started.append(site))
+    one, two = ("一场", "101", day(3)), ("西区", "301", day(3))
+
+    def ready(app):
+        def fill(units, *results):
+            answers[:] = results
+            started.clear()
+            lines.clear()
+            app.fill(units)
+            end = time.monotonic() + 15
+            while (app.before_fill is not None or str(app.start_button.cget("state")) == "disabled") and time.monotonic() < end:
+                app.root.update()
+                time.sleep(0.02)
+            return list(started), "".join(lines)
+
+        lines, append = [], app.append
+        app.append = lambda text: (lines.append(text), append(text))
+        app.auto_monitor.set(True)
+        out["one site"] = fill([two], (1, 0, []))
+        out["two sites"] = fill([one, two], (1, 0, []), (0, 1, []))
+        out["some failed"] = fill([one, two], (1, 0, []), (0, 0, ["301"]))
+        out["one broke off"] = fill([one, two], "error", (1, 0, []))
+        out["nothing"] = fill([one, two], "error", (0, 0, ["301"]))
+        out["stopped"] = fill([one, two], (1, 0, []), "stop")
+        app.monitor.busy = True
+        out["busy"] = fill([two], (1, 0, []))
+        out["next"] = app.monitor.monitor_next
+        app.monitor.busy = False
+        app.monitor.go_on()
+        out["then"] = list(started), app.monitor.monitor_next
+        app.auto_monitor.set(False)
+        out["off"] = fill([two], (1, 0, []))
+
+    gui.run_gui(autoclose_ms=300, on_ready=ready)
+    assert out["one site"][0] == ["西区"] and "没补到" not in out["one site"][1]
+    assert out["two sites"][0] == ["西区"]
+    assert out["some failed"][0] == ["西区"] and "还有 1 个文件没补到" in out["some failed"][1]
+    assert out["one broke off"][0] == ["西区"] and "还有 1 个文件没补到" in out["one broke off"][1]
+    assert out["nothing"][0] == [] and "没有补到新的数据" in out["nothing"][1]
+    assert out["stopped"][0] == [] and "补下已停止" in out["stopped"][1]
+    assert out["busy"][0] == [] and out["next"] == "西区" and out["then"] == (["西区"], None)
+    assert out["off"][0] == []
