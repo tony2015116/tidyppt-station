@@ -25,7 +25,7 @@ LIGHT = {
     "ok_bg": "#EBF5ED", "empty": "#6F6216", "empty_bg": "#F4F2DF", "retry_bg": "#EAF2F5",
     "ok": "#2F7038", "warn": "#875300", "bad": "#A93226", "info": "#33687D",
     "check_off": "#D0D4D8", "check_on_off": "#A9CDB6",
-    "day_ok": "#2FA765", "day_late": "#3B78D8", "day_fail": "#D64545", "day_off": "#C3CAD1", "day_none": "#F0F2F4",
+    "day_ok": "#2FA765", "day_late": "#3B78D8", "day_fail": "#D64545", "day_off": "#C3CAD1", "day_none": "#F0F2F4", "day_part": "#EBA937", "day_empty": "#A9DBBD",
 }
 DARK = {
     "window": "#15181A", "page": "#1E2225", "head": "#23282B", "border": "#30373B", "line": "#454E54",
@@ -39,7 +39,7 @@ DARK = {
     "ok_bg": "#213A29", "empty": "#D8CB7A", "empty_bg": "#38351F", "retry_bg": "#22353E",
     "ok": "#6CCB82", "warn": "#E5B65C", "bad": "#F28B82", "info": "#7DC3DE",
     "check_off": "#3A4148", "check_on_off": "#3E6650",
-    "day_ok": "#3DB270", "day_late": "#5A93E8", "day_fail": "#E0605A", "day_off": "#59636D", "day_none": "#2A3035",
+    "day_ok": "#3DB270", "day_late": "#5A93E8", "day_fail": "#E0605A", "day_off": "#59636D", "day_none": "#2A3035", "day_part": "#D99A2B", "day_empty": "#2C5E41",
 }
 LOOKS = {"light": LIGHT, "dark": DARK}
 C = dict(LIGHT)         # the colours in use; use() changes them in place

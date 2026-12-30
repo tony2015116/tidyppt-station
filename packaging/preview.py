@@ -1,5 +1,5 @@
 """The pictures of the window in docs/img, with sample data and a real monitor run
-(Linux: for m in alerts clear download calendar monitor stats settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+(Linux: for m in alerts clear download calendar monitor stats days settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
 import datetime as dt, os, shutil, subprocess, sys, webbrowser
 DARK = "dark" in sys.argv[2:]     # python packaging/preview.py stats dark -> stats-dark.png
 from pathlib import Path
@@ -21,9 +21,11 @@ SCHEDULES = [farmtask.make_entry("一场全场", "07:30", "一场", [{"profile":
                                                          {"profile": "一场-西区", "batch": "batch2", "locations": "二区三栋"}], "edge"),
              {**task, "name": "二场", "time": "08:00", "profile": "二场", "locations": "501-520", "paused": (TODAY - dt.timedelta(days=2)).isoformat()}]
 GROUPS = {"batch1": "101,102,103 205-207", "batch2": "301-306"}
-if mode in ("farm", "tasks", "monitor", "starts", "stats", "export"):     # the batches are not the groups
+if mode in ("farm", "tasks", "monitor", "starts", "stats", "days", "export"):     # the batches are not the groups
     GROUPS = {"一区一栋": "101-103", "一区二栋": "201-212", "二区三栋": "301-306"}
-if mode in ("monitor", "stats", "export"):     # a task for each batch
+if mode == "days":     # the stations of run_history
+    GROUPS["一区二栋"] = "205-207"
+if mode in ("monitor", "stats", "days", "export"):     # a task for each batch
     SCHEDULES = [farmtask.make_entry("batch1", "07:30", "一场", [{"profile": "一场", "locations": "一区一栋 一区二栋"}], "edge"),
                  farmtask.make_entry("batch2", "07:40", "一场", [{"profile": "一场-西区", "locations": "二区三栋"}], "edge")]
 Config(profiles=[Profile(name="一场", url="http://192.168.1.10", username="admin"),
@@ -34,6 +36,8 @@ Config(profiles=[Profile(name="一场", url="http://192.168.1.10", username="adm
        alert_schedules=[{"name": "系统关注-一场", "minutes": 10, "profile": "一场", "browser": "edge"}]).save()
 ENDS = {}
 STARTS = {"batch1": TODAY - dt.timedelta(days=36), "batch2": TODAY - dt.timedelta(days=11)}
+if mode == "days":
+    STARTS["batch1"] = TODAY - dt.timedelta(days=26)
 if mode == "starts":
     STARTS = {f"一场全场/{batch}": day for batch, day in STARTS.items()}
     ENDS = {"一场全场/batch1": TODAY - dt.timedelta(days=2)}
@@ -61,7 +65,7 @@ if mode == "monitor":        # some trouble on the last day, so that there are a
     rows = [r for r in rows if not (r in today and r[2] == absent) and not (r[3] == other and f"{last} 09" < r[4] < f"{last} 24")]
     file.write_text("\n".join([head, *(",".join(r) for r in rows)]) + "\n", encoding="utf-8")
 OUT = Path(os.environ.get("PREVIEW_OUT", "docs/img"))
-NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts", "clear": "alerts-clear"}
+NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts", "clear": "alerts-clear", "days": "stats-days"}
 
 
 def shot(app, window):
@@ -127,6 +131,7 @@ def run_history():
                         empty = n == 4 and s == "303"
                         f = raw[site] / ("EmptyCSVs" if empty else "NonEmptyCSVs") / s / f"location{s}_{d}data_{day(n)}download.csv"
                         f.parent.mkdir(parents=True, exist_ok=True); f.write_text("a,b\n" + "" if empty else "a,b\n1,2\n")
+                        when = dt.datetime.fromisoformat(f"{day(n)}T07:35:00").timestamp(); os.utime(f, (when, when))
                         files[f"{site}|{s}|{d}"] = ["empty" if empty else "ok", ""]
             how, task = ("手动", "") if n in (7, 22) else ("定时", b)
             add(n, f"07:3{i}:00", kind="download", id=f"{n}{b}", how=how, task=task, farm="一场", days=[day(n + 1)], sites={site: stations})
@@ -151,6 +156,8 @@ def ready(app):
         app.tabs.select(gui.SETTINGS); r.after(800, shot, app, r)
     elif mode == "stats":
         app.tabs.select(gui.STATS); r.after(1500, shot, app, r)
+    elif mode == "days":
+        app.tabs.select(gui.STATS); app.stats.set_mode("data"); r.after(2500, shot, app, r)
     elif mode == "monitor":
         for site in ("一场", "一场-西区"):
             settings.mark_downloaded(site)
@@ -218,7 +225,7 @@ if mode == "clear":
     gui.alertlog.count = lambda site, days=None: (0, 0) if days else (61, 30)
 if mode in ("alerts", "clear"):
     alert_history()
-if mode in ("stats", "download", "calendar"):
+if mode in ("stats", "days", "download", "calendar"):
     run_history()
 gui.update.app_root = lambda: HOME     # 检查更新 is only in the exe
 gui.run_gui(on_ready=ready)

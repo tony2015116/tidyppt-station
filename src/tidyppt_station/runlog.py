@@ -150,16 +150,23 @@ def _saved(folder: Path, station: str) -> dict:
     return saved_reports(Path(folder), station)
 
 
+@functools.lru_cache(maxsize=30000)
+def _report(file: Path, changed: int, size: int) -> tuple[int, bool]:
+    """read_report() of a file, which is read again only when it has changed."""
+    from tidypptsdd.downloader import read_report
+
+    return read_report(file)
+
+
 def filled(saved: dict, day: str) -> tuple[str, bool] | None:
     """(download date, no data) of the complete file of a day, or None. As tidypptsdd's
     is_complete, but a file without data counts too: the site has none for that day."""
-    from tidypptsdd.downloader import read_report
-
     for date, file in sorted(saved.get(day, []), reverse=True):
         if date <= day:      # downloaded on the day itself: the rest of the day is missing
             continue
         try:
-            rows, cut_off = read_report(file)
+            state = file.stat()
+            rows, cut_off = _report(file, state.st_mtime_ns, state.st_size)
         except (OSError, ValueError):
             continue
         if not cut_off:
