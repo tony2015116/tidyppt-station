@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>监控结果解读 · tidyppt-station</title>
-<meta name="claude:search" content="tidyppt-station 数据监控结果的完整解读：结果文件夹里的每个文件，HTML 报告的总览、今日待办、测定站页面和四种图，十二种警报的条件和处理办法，Excel 工作簿每个工作表和每一列的含义。配有报告截图，像一本用户手册的一章。">
+<meta name="claude:search" content="tidyppt-station 数据监控结果的完整解读：结果文件夹里的每个文件，HTML 报告的总览、今日待办、测定站页面和四种图，十三种警报的条件和处理办法，Excel 工作簿每个工作表和每一列的含义。配有报告截图，像一本用户手册的一章。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
@@ -28,7 +28,7 @@
     <p class="lede">数据监控每次生成一份 HTML 报告和一个 Excel 工作簿。这一页说明它们各写了什么、警报在什么条件下出现、看到异常该先查哪里。</p>
     <div class="btns">
       <a class="btn main" href="#daily">每天 3 步看结果</a>
-      <a class="btn" href="#alerts">十二种警报</a>
+      <a class="btn" href="#alerts">十三种警报</a>
     </div>
     <div class="facts"><span>index.html 报告</span><span>monitor.xlsx 表格</span><span>离场猪.txt</span><span>tidypptsdm.log</span></div>
   </div>
@@ -144,7 +144,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
       <h3>今日待办</h3>
       <p>没有需要处理的事项时只显示“✓ 今天没有需要处理的事项”。否则分三组，每组标题后是条数：</p>
       <dl class="cols">
-        <dt>需要检查的测定站</dt><dd>测定站级的警报：停机、停止记录、长时间没有记录、未识别过多、头均采食下降。</dd>
+        <dt>需要检查的测定站</dt><dd>测定站级的警报：停机、停止记录、长时间没有记录、未识别过多、体重秤异常、头均采食下降。</dd>
         <dt>需要看的猪</dt><dd>没有访问、低采食、采食骤降，标题后注明其中几头是新出现的。</dd>
         <dt>长期未访问</dt><dd>超过 3 天没来的猪，级别为“待确认”：死亡、淘汰还是转出？确认后写进离场猪.txt。</dd>
       </dl>
@@ -198,16 +198,17 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
 </div></section>
 
 <section id="alerts"><div class="wrap">
-  <h2>十二种警报</h2>
+  <h2>十三种警报</h2>
   <p class="intro">括号里是默认值，可以在数据监控页签的“监控设置”里改。表格按严重、警告、待确认排序。</p>
   <table class="stack">
     <thead><tr><th>情况</th><th>级别</th><th>什么时候出现</th><th>先查什么</th></tr></thead>
     <tbody>
       <tr><td>全天没有访问</td><td><span class="pill p-d">严重</span></td><td>测定站最后一天没有任何访问。说明里写站上有几头猪、已连续几天。</td><td>电源、网络、测定站控制器是否死机；导出是否漏了这台站。</td></tr>
-      <tr><td>中途停止记录</td><td><span class="pill p-d">严重</span></td><td>某个时刻起直到当天结束都没有记录：没有访问的时间至少 4 小时，且比这台站前几天最长的空档长 1.5 倍以上。站上的猪当天数据不完整，不再逐头报警。</td><td>同上；看分小时图从几点开始空白。</td></tr>
+      <tr><td>中途停止记录</td><td><span class="pill p-d">严重</span></td><td>某个时刻起直到当天结束都没有记录：连续 3 小时以上（“停机报警”，0 = 不检查），而且按前 7 天同样的钟点算，这段时间本该有 10 次以上访问。3 台以上同时停时合并成一条，多半是停电或断网。站上的猪当天数据不完整，不再逐头报警。</td><td>同上；看分小时图从几点开始空白。</td></tr>
       <tr><td>没有访问</td><td><span class="pill p-d">严重</span></td><td>窗口内出现过的猪最后一天一次都没来，且不超过 3 天。说明里写最后体重。</td><td>到栏里看猪：是否生病、跛行、被欺负；耳标是否掉了。</td></tr>
-      <tr><td>长时间没有记录</td><td><span class="pill p-w">警告</span></td><td>当天中间有一段没有访问（条件同“中途停止记录”），之后又恢复了。写明几点到几点、几小时、平时最长几小时。</td><td>那段时间是否停电、断料、有人在栏里操作。</td></tr>
+      <tr><td>长时间没有记录</td><td><span class="pill p-w">警告</span></td><td>有一段没有访问（条件同“中途停止记录”），之后又恢复了；从前一天晚上跨零点的也算。写明几点到几点、几小时、平时这段时间约有几次访问。</td><td>那段时间是否停电、断料、有人在栏里操作。</td></tr>
       <tr><td>未识别过多</td><td><span class="pill p-w">警告</span></td><td>没读到耳标的访问超过“未识别报警”（5%）。写明百分比、次数、已连续几天。</td><td>耳标是否脱落或损坏，天线是否松动。</td></tr>
+      <tr><td>体重秤异常</td><td><span class="pill p-w">警告</span></td><td>把每头猪的体重和它自己前几天的增长趋势比，站上七成以上的猪一起偏高或偏低，中位数达到“体重秤报警”（4%，0 = 不检查），或连续两天达到它的四分之三（3%）。只有一两头猪变化不报。猪到站的头两周、能判断的猪不到 5 头时不判断。</td><td>清理秤台上的积料和粪，再校秤。秤每天只偏一点时看不出来，仍要定期校秤。</td></tr>
       <tr><td>头均采食下降</td><td><span class="pill p-w">警告</span></td><td>最后一天的头均采食比窗口内前几天的平均低“站采食下降报警”（30%）以上。用头均而不是总量，猪少了不会误报。</td><td>下料器是否堵塞、料槽是否有料、料是否变质。</td></tr>
       <tr><td>低采食</td><td><span class="pill p-w">警告</span></td><td>猪来了，但当天采食量低于“低采食阈值”（0.5 kg/天）。写明已连续几天。</td><td>看猪的健康状况。</td></tr>
       <tr><td>采食骤降</td><td><span class="pill p-w">警告</span></td><td>猪当天的采食量比它自己前 5 个有访问的日子的平均低“个体采食骤降”（50%）以上。前几天平均不到 1 kg 或少于 2 天的猪不检查；设为 0 则不检查。</td><td>往往比“低采食”更早发现生病的猪。</td></tr>
@@ -461,7 +462,7 @@ monitor_每头猪每天.csv  monitor_分小时.csv</pre>
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.6.0 · tidyppt-station 0.3.19</span>
+  <span>tidyppt-station · 数据监控来自 <a href="https://github.com/tony2015116/tidypptsdm-py">tidypptsdm</a> 1.7.0 · tidyppt-station 0.3.21</span>
   <span><a href="index.html">使用说明</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 </body>
