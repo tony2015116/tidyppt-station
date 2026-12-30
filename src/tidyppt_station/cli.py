@@ -54,7 +54,7 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
         if result is None:
             return 3
         log(f"数据监控完成。报告：{result['report']}")
-        summary = results.save(farm, result)
+        summary = results.save(farm, result, settings.not_downloaded(config.download_path, farm, sites, s))
         message = notify.monitor_alerts(farm, summary) \
             if summary and how == "自动" and s["notify"] and not settings.all_over(result) else None
         if message:

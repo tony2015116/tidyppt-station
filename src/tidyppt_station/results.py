@@ -9,7 +9,7 @@ import datetime as dt
 import json
 from pathlib import Path
 
-from . import runlog, settings, theme
+from . import daily, runlog, settings, theme
 from .skins import Tags
 
 COLUMNS = (("级别", 64), ("新/持续", 84), ("测定站", 70), ("猪", 100), ("情况", 110), ("说明", 520))
@@ -24,25 +24,26 @@ def file(farm: str) -> Path:
     return settings.folder() / settings.RESULTS / f"{safe}.json"
 
 
-def of_run(result: dict) -> dict:
-    """What the tab shows of run_zh's result."""
+def of_run(result: dict, not_downloaded=None) -> dict:
+    """What the tab shows of run_zh's result. not_downloaded: as run_zh() got it."""
     from tidypptsdm._watch import alerts_table
 
     monitor, table = result["monitor"], alerts_table(result["watch"])
     rows = [["" if value is None or value != value else str(value) for value in row]
             for row in table[[c for c, _ in COLUMNS]].itertuples(index=False)]
     end = monitor.settings["end_date"]
-    last = monitor.stations[monitor.stations["date"] == end]
-    pigs = float(last["n_pigs"].sum())
-    feed = float((last["feed_per_pig_kg"].fillna(0) * last["n_pigs"]).sum()) / pigs if pigs else None
+    days = daily.numbers(monitor, not_downloaded)
+    # the cards and 采食量汇总 show the same numbers: a pig that ate at two stations is one pig
+    farm = dict(zip(days["days"], days["farm"])).get(str(end)[:10])
+    pigs, feed = (farm[2], farm[4]) if farm else (0, None)
     return {"at": dt.datetime.now().isoformat(timespec="seconds"), "day": str(end)[:10], "rows": rows,
-            "stations": int(monitor.stations["location"].nunique()), "pigs": int(pigs), "feed": feed,
-            "report": str(result["report"]), "folder": str(result["folder"])}
+            "stations": int(monitor.stations["location"].nunique()), "pigs": pigs, "feed": feed,
+            "report": str(result["report"]), "folder": str(result["folder"]), "daily": days}
 
 
-def save(farm: str, result: dict) -> dict | None:
+def save(farm: str, result: dict, not_downloaded=None) -> dict | None:
     """Keep what a monitor found. None when that failed; the monitor is not disturbed."""
-    summary = runlog.quiet(of_run)(result)
+    summary = runlog.quiet(of_run)(result, not_downloaded)
     if summary:
         try:
             file(farm).parent.mkdir(parents=True, exist_ok=True)
@@ -61,7 +62,8 @@ def load(farm: str) -> dict | None:
 
 
 class ResultView:
-    """Six numbers in a row, and the alerts under them, the severe ones first."""
+    """Six numbers in a row, and under them the alerts, the severe ones first, or the pigs and the
+    feed of each day (daily.py)."""
 
     def __init__(self, app, parent, card, on_open):
         """parent: where the numbers go; card: the one for the alerts."""
@@ -84,7 +86,9 @@ class ResultView:
         self.detail = ttk.Label(card.outer, style="Muted.TLabel", justify="left")      # a long 说明 does not fit in its cell
         self.detail.pack(side="bottom", fill="x", padx=16, pady=(6, 7))
         self.detail.bind("<Configure>", lambda e: self.detail.configure(wraplength=str(max(100, e.width - 4))))
-        inside = card.wide()
+        bar = card.line(pady=(0, 6))
+        place = card.wide()
+        inside = ttk.Frame(place)
         self.tree = tree = ttk.Treeview(inside, columns=[c for c, _ in COLUMNS], show="headings", height=3,
                                         selectmode="browse")
         for name, width in COLUMNS:
@@ -98,9 +102,17 @@ class ResultView:
         tree.bind("<<TreeviewSelect>>", lambda e: self.explain())
         self.sorter = theme.Sorter(tree, {"级别": list(LEVELS)})
         self.hint = ttk.Label(tree, style="Muted.TLabel")
+        self.days = daily.Days(app, bar, place, inside, self.explain)
 
     def explain(self) -> None:
-        """The whole text of the row that is chosen."""
+        """The whole text of the row that is chosen, or of the cell in 采食头数."""
+        if not hasattr(self, "days"):       # the pages are being made
+            return
+        words = self.days.words()
+        if words is not None:
+            picked = self.days.page == "采食头数" and self.days.heads.chosen
+            self.detail.configure(text=words, foreground=theme.C["text" if picked else "muted"])
+            return
         chosen = self.tree.selection()
         if chosen:
             level, since, station, pig, what, why = self.tree.item(chosen[0], "values")
@@ -128,6 +140,7 @@ class ResultView:
         for row in rows:
             self.tree.insert("", "end", values=row, tags=(LEVELS.get(row[0], ""),))
         self.sorter.again()
+        self.days.show(summary)
         self.explain()
         if rows:
             self.hint.place_forget()
