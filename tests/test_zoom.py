@@ -64,13 +64,14 @@ def test_the_next_time(appdata):
 
     def ready(app):
         def go():
-            seen.update(zoom=scale.ZOOM, text=str(app.nav_zoom.now.cget("text")), size=app.root.minsize())
+            seen.update(zoom=scale.ZOOM, text=str(app.nav_zoom.now.cget("text")), size=app.root.minsize()[0],
+                        least=min(1200, app.root.winfo_screenwidth()))      # not wider than the screen
             app.root.destroy()
         app.root.after(100, go)
 
     try:
         gui.run_gui(on_ready=ready)
-        assert seen["zoom"] == 1.25 and seen["text"] == "125%" and seen["size"][0] >= 1200
+        assert seen["zoom"] == 1.25 and seen["text"] == "125%" and seen["size"] == seen["least"]
         settings.save({**settings.load(), "zoom": "large"})     # not one of the sizes
         gui.run_gui(on_ready=ready)
         assert seen["zoom"] == 1.0
