@@ -51,9 +51,9 @@ def shown(tags):
 @needs_window
 def test_no_picture_is_half_transparent(root):
     """Tk reads the screen back for each piece of such a picture: a page then takes seconds."""
-    from tidyppt_station import skins, theme
+    from tidyppt_station import scale, skins, theme
 
-    for name, image in root.skins.items():
+    for name, image in root.skins[scale.S].items():
         assert image.width() >= 40, name        # few pieces for a card
     made = []
     old, skins._png = skins._png, lambda rows, kind=2: made.append((rows, kind)) or old(rows, kind)
@@ -62,7 +62,7 @@ def test_no_picture_is_half_transparent(root):
         skins.draw(root, theme.C, 18)
     finally:
         skins._png = old
-    assert len(made) == len(root.skins)
+    assert len(made) == len(root.skins[scale.S])
     assert all(kind == 2 or set(row[3::4]) <= {0, 255} for rows, kind in made for row in rows)
 
 

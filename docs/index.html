@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.15</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.16</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -173,6 +173,7 @@
         <li><b>数据文件夹</b>：只要选这一个，程序按场自动分文件夹，下方会提示数据和报告分别在哪里。</li>
         <li><b>浏览器</b>：Edge 或 Chrome，用电脑上已经装好的，不用另外下载；勾选“后台运行”就不显示浏览器窗口。</li>
         <li><b>外观</b>：浅色、深色或跟随系统（默认）。窗口右上角的“深色模式”“浅色模式”可以直接切换。</li>
+        <li><b>界面大小</b>：点窗口右上角的“－”“＋”，文字、按钮和表格一起缩小或放大（80% 到 200%），点中间的数字回到 100%；也可以按 Ctrl 加 －、＋ 或 0。正在进行的下载和监控不受影响，下次打开还是这个大小。</li>
         <li><b>定时任务</b>：“定时下载任务…”“定时删除任务…”分别打开两类任务的列表。</li>
         <li><b>右下角通知</b>：定时下载当天重试完仍然失败，或自动监控发现严重警报时，在 Windows 右下角通知；点监控的通知打开报告。点“试一下”看能不能显示，不需要时取消勾选。</li>
       </ul>
@@ -321,7 +322,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
     <tbody>
       <tr><td>config.json</td><td>站点、密码（Windows 加密）、分组、定时任务</td></tr>
       <tr><td>monitor.json</td><td>数据监控的设置</td></tr>
-      <tr><td>station.json</td><td>所属场、全场下载完自动监控、各批次的测定日期、外观、通知、窗口大小</td></tr>
+      <tr><td>station.json</td><td>所属场、全场下载完自动监控、各批次的测定日期、外观、界面大小、通知、窗口大小</td></tr>
       <tr><td>监控结果\</td><td>每个场最近一次监控的警报，显示在“数据监控”页签</td></tr>
       <tr><td>下载记录\</td><td>每个站点、每个定时任务最近一次下载完成的日期</td></tr>
       <tr><td>运行记录.jsonl</td><td>每次下载和监控的结果，“运行统计”从这里统计</td></tr>
@@ -356,7 +357,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.15 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.16 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 

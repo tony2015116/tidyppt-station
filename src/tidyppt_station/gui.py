@@ -786,9 +786,13 @@ class StationApp(sdd_gui.App):
         self.look_link = self.nav.link("", self.toggle_look)
         if update.app_root():            # the exe; a Python package is updated with pip
             self.nav.link("检查更新", lambda: UpdateDialog(self))
+        self.nav_zoom = self.nav.zoomer(self.step_zoom)
         self.doing = self.nav.tag()
         self.show_doing()
         self.show_look()
+        for step, keys in ((-1, ("minus", "KP_Subtract")), (1, ("equal", "plus", "KP_Add")), (0, ("0", "KP_0"))):
+            for key in keys:
+                root.bind(f"<Control-Key-{key}>", lambda e, step=step: self.step_zoom(step))
         root.after(3000, self.follow_system)
         self.got: set[str] = set()       # the sites downloaded in this window today, whatever the days
         self.today, self.runs_seen = dt.date.today(), self.runs_stamp()
@@ -849,6 +853,29 @@ class StationApp(sdd_gui.App):
     def quick_range(back: int, span: int, today: dt.date) -> tuple[str, str]:
         end = today - dt.timedelta(days=back)
         return (end - dt.timedelta(days=span - 1)).isoformat(), end.isoformat()
+
+    # ------------------------------------------------------------------ larger and smaller
+    def step_zoom(self, step: int):
+        """－, ＋, or a click on the number (0) for 100 %."""
+        at = scale.ZOOMS.index(scale.ZOOM) + step if step else scale.ZOOMS.index(1.0)
+        if 0 <= at < len(scale.ZOOMS) and scale.ZOOMS[at] != scale.ZOOM:
+            self.set_zoom(scale.ZOOMS[at])
+
+    def set_zoom(self, zoom: float):
+        """Show everything in this size at once, and next time too. What is running goes on."""
+        theme.zoom(self.root, zoom)
+        self.root.minsize(960, 640)
+        make_room(self.root)
+        if picture := app_icon(self.root, 34):
+            self.nav.picture.configure(image=picture)
+            self.nav.picture.image = picture
+        self.nav.show()
+        for label in (self.alerts.warning_label, self.monitor.results.detail):      # as wide as they are now
+            label.event_generate("<Configure>", width=label.winfo_width())
+        self.stats.resize()
+        self.nav_zoom.show()
+        self.station["zoom"] = zoom
+        settings.save(self.station)
 
     # ------------------------------------------------------------------ light and dark
     def toggle_look(self):
@@ -1812,6 +1839,18 @@ def place_window(root, saved: dict) -> None:
         root.state("zoomed")
 
 
+def make_room(root) -> None:
+    """After a zoom: at least the width in which every page shows all, if the screen has it."""
+    wide, tall = root.winfo_width(), root.winfo_height()
+    wanted = min(scale.px(1080), root.winfo_screenwidth() - 16)
+    if root.state() != "normal" or wide >= wanted or not on_a_screen(root, root.winfo_x() + 60, root.winfo_y() + 10):
+        return
+    left = root.winfo_x()
+    if left < root.winfo_screenwidth():     # not on a second screen
+        left = max(0, min(left, root.winfo_screenwidth() - wanted - 16))
+    root.geometry(f"{round(wanted / scale.S)}x{round(tall / scale.S)}+{left}+{root.winfo_y()}")
+
+
 def on_a_screen(root, x: int, y: int) -> bool:
     if os.name != "nt":
         return 0 <= x < root.winfo_screenwidth() and 0 <= y < root.winfo_screenheight()
@@ -1844,7 +1883,7 @@ def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False
     settings.use_own_folder()
     scale.aware()
     root = tk.Tk()
-    scale.install(root)
+    scale.install(root, settings.load()["zoom"])
     if hidden:
         root.withdraw()
     root.title(f"tidyppt-station {__version__} - {TITLE}")

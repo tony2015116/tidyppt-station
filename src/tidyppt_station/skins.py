@@ -14,6 +14,7 @@ import functools
 import struct
 import zlib
 
+from . import scale
 from .scale import px
 
 SHADOW = 2          # under a card
@@ -138,18 +139,19 @@ def bar(r: int, fill: str) -> bytes:
 
 def draw(root, colors: dict, height: int) -> dict[str, tuple]:
     """Draw all of them in these colours. They are kept in root.skins, because Tk does not keep
-    them. Returns the corners of each, for element_create."""
+    them; one set for each size, because Tk hangs when a picture is smaller than the corners of an
+    element that still shows it. Returns the corners of each, for element_create."""
     import tkinter as tk
 
     if not hasattr(root, "skins"):
         root.skins = {}
-    corners = {}
+    corners, pictures = {}, root.skins.setdefault(scale.S, {})
 
     def put(name, data, corner):
-        if name in root.skins:
-            root.skins[name].configure(data=data)
+        if name in pictures:
+            pictures[name].configure(data=data)
         else:
-            root.skins[name] = tk.PhotoImage(master=root, data=data)
+            pictures[name] = tk.PhotoImage(master=root, data=data)
         corners[name] = corner
 
     hair = max(1, px(1))
@@ -178,11 +180,22 @@ def draw(root, colors: dict, height: int) -> dict[str, tuple]:
 
 def styles(root, style, colors: dict, height: int) -> None:
     """The ttk styles that are made of these pictures; again after the colours have changed."""
-    corners, images, known = draw(root, colors, height), root.skins, set(style.element_names())
+    corners, images, known = draw(root, colors, height), root.skins[scale.S], set(style.element_names())
+    # Tk fixes the corners of an element when it is made: after a zoom there is another set of them
+    number = list(root.skins).index(scale.S)
+    size = f"Z{number}." if number else ""
+
+    def layout(name, parts):
+        def named(part):
+            element, options = part
+            if "children" in options:
+                options = {**options, "children": [named(p) for p in options["children"]]}
+            return size + element if "Skin." in element and element != "Skin.arrow" else element, options
+        style.layout(name, [named(p) for p in parts])
 
     def element(name, on="", states=(), sticky="nswe", tall=None):
         """Skin.<name> on that ground; as small as its corners, not as its picture."""
-        full = f"{on}Skin.{name}"
+        full = f"{size}{on}Skin.{name}"
         if full not in known:
             first, *more = states or (name,)
             left, top, right, below = corners[f"{first}.{on}"]
@@ -200,28 +213,28 @@ def styles(root, style, colors: dict, height: int) -> None:
     element("row", sticky="swe", tall=max(1, px(1)))
     element("tab", states=("tab", ("selected", "tab_on")), sticky="swe", tall=max(2, px(2)))
     # the parts that a widget looks for have these last names
-    if "Skin.pbar" not in known:
-        style.element_create("Skin.pbar", "image", images["bar."], border=corners["bar."], padding=0, sticky="nswe",
+    if f"{size}Skin.pbar" not in known:
+        style.element_create(f"{size}Skin.pbar", "image", images["bar."], border=corners["bar."], padding=0, sticky="nswe",
                              width=2, height=2 * corners["bar."][0])
 
     def button(name, skin):
-        style.layout(name, [(skin, {"sticky": "nswe", "children": [("Button.padding", {
+        layout(name, [(skin, {"sticky": "nswe", "children": [("Button.padding", {
             "sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
 
     def label(name, skin):
-        style.layout(name, [(skin, {"sticky": "nswe", "children": [("Label.padding", {
+        layout(name, [(skin, {"sticky": "nswe", "children": [("Label.padding", {
             "sticky": "nswe", "children": [("Label.label", {"sticky": "nswe"})]})]})])
 
     for name, skin in (("TButton", "button"), ("Accent.TButton", "main"), ("Main.TButton", "main"),
-                       ("Small.TButton", "chip"), ("SmallOn.TButton", "chip_on"), ("Pick.TButton", "pick"),
+                       ("Small.TButton", "chip"), ("Zoom.TButton", "button"), ("SmallOn.TButton", "chip_on"), ("Pick.TButton", "pick"),
                        ("PickOn.TButton", "pick_on"), ("Drop.TButton", "button")):
         button(name, f"Skin.{skin}")
     for name, skin in (("Ground.TButton", "button"), ("Ground.Stop.TButton", "button"), ("Ground.Main.TButton", "main")):
         button(name, f"GroundSkin.{skin}")
     button("Foot.TButton", "FootSkin.button")
-    style.layout("Link.TButton", [("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})])
+    layout("Link.TButton", [("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})])
     for name in ("Card", "Foot", "Track"):
-        style.layout(f"{name}.TFrame", [(f"Skin.{name.lower()}", {"sticky": "nswe"})])
+        layout(f"{name}.TFrame", [(f"Skin.{name.lower()}", {"sticky": "nswe"})])
         style.configure(f"{name}.TFrame", background=colors["page" if name == "Track" else "window"])
     label("NavOn.TLabel", "TrackSkin.page_on")
     for name, (ink, _) in PILLS.items():
@@ -229,21 +242,21 @@ def styles(root, style, colors: dict, height: int) -> None:
             tag = f"{on}.{name}.Tag.TLabel" if on else f"{name}.Tag.TLabel"
             label(tag, f"{on}Skin.tag_{name}")
             style.configure(tag, padding=(8, 2), foreground=colors[ink], background=colors[GROUNDS[on]])
-    style.layout("TEntry", [("Skin.field", {"sticky": "nswe", "children": [("Entry.padding", {
+    layout("TEntry", [("Skin.field", {"sticky": "nswe", "children": [("Entry.padding", {
         "sticky": "nswe", "children": [("Entry.textarea", {"sticky": "nswe"})]})]})])
-    style.layout("TCombobox", [("Skin.field", {"sticky": "nswe", "children": [
+    layout("TCombobox", [("Skin.field", {"sticky": "nswe", "children": [
         ("Skin.arrow", {"side": "right", "sticky": ""}),
         ("Combobox.padding", {"expand": "1", "sticky": "nswe", "children": [("Combobox.textarea", {"sticky": "nswe"})]})]})])
-    style.layout("TNotebook.Tab", [("Skin.tab", {"sticky": "swe"}), ("Notebook.padding", {
+    layout("TNotebook.Tab", [("Skin.tab", {"sticky": "swe"}), ("Notebook.padding", {
         "sticky": "nswe", "children": [("Notebook.label", {"sticky": ""})]})])
-    style.layout("Treeview.Heading", [("Skin.head", {"sticky": "nswe"}), ("Treeheading.padding", {
+    layout("Treeview.Heading", [("Skin.head", {"sticky": "nswe"}), ("Treeheading.padding", {
         "sticky": "nswe", "children": [("Treeheading.image", {"side": "right", "sticky": ""}),
                                        ("Treeheading.text", {"sticky": "we"})]})])
-    style.layout("Treeview.Row", [("Treeitem.row", {"sticky": "nswe"}), ("Skin.row", {"sticky": "swe"})])
-    style.layout("Horizontal.TProgressbar", [("GroundSkin.trough", {"sticky": "we", "children": [
+    layout("Treeview.Row", [("Treeitem.row", {"sticky": "nswe"}), ("Skin.row", {"sticky": "swe"})])
+    layout("Horizontal.TProgressbar", [("GroundSkin.trough", {"sticky": "we", "children": [
         ("Skin.pbar", {"side": "left", "sticky": "ns"})]})])
     for way, side in (("Vertical", "ns"), ("Horizontal", "ew")):
-        style.layout(f"{way}.TScrollbar", [(f"{way}.Scrollbar.trough", {"sticky": side, "children": [
+        layout(f"{way}.TScrollbar", [(f"{way}.Scrollbar.trough", {"sticky": side, "children": [
             ("Skin.thumb", {"expand": "1", "sticky": "nswe"})]})])
 
 
