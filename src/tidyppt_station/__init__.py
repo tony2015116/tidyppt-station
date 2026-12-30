@@ -4,6 +4,9 @@
 data is monitored right after the download.
 """
 
+from . import later
 from ._version import __version__
+
+later.install()
 
 __all__ = ["__version__"]
