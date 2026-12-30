@@ -395,6 +395,7 @@ class MonitorPanel(sdm_gui.App):
         self.v_unid = tk.StringVar(value=str(s["max_unidentified_pct"]))
         self.v_drop = tk.StringVar(value=str(s["max_feed_drop_pct"]))
         self.v_pigdrop = tk.StringVar(value=str(s.get("pig_drop_pct", 50.0)))
+        self.v_stop, self.v_scale = tk.StringVar(value=str(s["stop_hours"])), tk.StringVar(value=str(s["scale_pct"]))
         self.v_station, self.v_format = tk.StringVar(value=s["station"]), tk.StringVar(value=s["format"])
         self.v_end, self.v_time = tk.StringVar(value=s.get("end_date", "")), tk.StringVar(value=s["time"])
         self.farm = tk.StringVar(value=st.station["monitor_farm"])
@@ -503,7 +504,9 @@ class MonitorPanel(sdm_gui.App):
         pigs.grid(row=3, column=7, columnspan=2, sticky="w", pady=3)
         ttk.Button(pigs, text="换耳标…", style="Small.TButton", command=self.edit_retags).pack(side="left")
         ttk.Button(pigs, text="离场猪…", style="Small.TButton", command=self.edit_removed).pack(side="left", padx=(6, 0))
-        for var in (self.v_days, self.v_low, self.v_unid, self.v_drop, self.v_pigdrop, self.v_end):
+        field(4, 0, "停机报警", entry(self.v_stop), "小时以上没有记录")
+        field(4, 1, "体重秤报警", entry(self.v_scale), "%（整站一起偏）")
+        for var in (self.v_days, self.v_low, self.v_unid, self.v_drop, self.v_pigdrop, self.v_stop, self.v_scale, self.v_end):
             var.trace_add("write", lambda *_: self._draw_fold())
         self.settings_open = bool(self.station.station["monitor_settings_open"])
         self._draw_fold()
@@ -525,7 +528,8 @@ class MonitorPanel(sdm_gui.App):
             n = len(batches.with_dates(self.farm.get(), self.station.config.schedules, self.station.station))
             self.fold_text.configure(
                 text=f"{self.v_days.get()} 天{'，到 ' + end if end else ''} · 低采食 {self.v_low.get()} kg/天 · "
-                     f"未识别 {self.v_unid.get()}% · 站下降 {self.v_drop.get()}% · 个体骤降 {self.v_pigdrop.get()}%"
+                     f"未识别 {self.v_unid.get()}% · 站下降 {self.v_drop.get()}% · 个体骤降 {self.v_pigdrop.get()}% · "
+                     f"停机 {self.v_stop.get()} 小时 · 体重秤 {self.v_scale.get()}%"
                      + (f" · {n} 批设了测定日期" if n else ""))
 
     def edit_starts(self):
@@ -747,6 +751,7 @@ class MonitorPanel(sdm_gui.App):
 
     def _run(self, s: dict) -> None:
         """As tidypptsdm's _work(), which does not hand over what the monitor found."""
+        from tidypptsdm._watch import listed
         from tidypptsdm._zh import FileSink, TeeSink, open_log, run_zh
 
         log = open_log(s["out"])
@@ -766,7 +771,7 @@ class MonitorPanel(sdm_gui.App):
             self.q.put(("done", False, None, None, 0, 0))
             return
         results.save(self.farm.get(), found, s.get("not_downloaded"))
-        levels = found["watch"].alerts["level"]
+        levels = listed(found["watch"].alerts)["level"]      # as many as the tab shows
         self.q.put(("done", True, found["report"], found["folder"], int((levels != "absent").sum()),
                     int((levels == "danger").sum())))
 

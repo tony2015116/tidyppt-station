@@ -12,7 +12,7 @@ from pathlib import Path
 from . import daily, runlog, settings, theme
 from .skins import Tags
 
-COLUMNS = (("级别", 64), ("新/持续", 84), ("测定站", 70), ("猪", 100), ("情况", 110), ("说明", 520))
+COLUMNS = (("级别", 64), ("新/持续", 84), ("测定站", 96), ("猪", 100), ("情况", 110), ("说明", 520))
 LEVELS = {"严重": "bad", "警告": "warn", "待确认": "wait"}      # and the order of the rows
 TAGS = {"严重": "Bad", "警告": "Warn", "待确认": "Muted"}
 CARDS = (("bad", "严重", "bad"), ("warn", "警告", "warn"), ("wait", "待确认", "muted"), ("stations", "测定站", "text"),
