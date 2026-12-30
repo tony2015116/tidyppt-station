@@ -166,6 +166,20 @@ def test_old_days_are_not_the_download_of_today(appdata):
     assert not settings.covers_yesterday(day(2)) and not settings.covers_yesterday("")
 
 
+def test_old_days_are_monitored_too_but_not_shown_as_today(appdata, monkeypatch):
+    from tidypptsdd import cli as sdd_cli
+
+    from tidyppt_station import cli, settings
+
+    one_farm(appdata)
+    ran = []
+    monkeypatch.setattr(sdd_cli, "main", lambda argv: 0)
+    monkeypatch.setattr(settings, "monitor_farm", lambda root, farm, *a, **k: ran.append(farm))
+    cli.run(["run", "--profile", "一场", "--locations", "101", "--start", "2024-02-18", "--log", "x"])
+    assert ran == ["一场"] and not settings.downloaded_today("site", "一场")
+    assert settings.still_waiting("一场", ["一场", "西区"], [], {"farms": {"西区": "一场"}}, got=["一场"]) == ["站点“西区”"]
+
+
 @needs_window
 def test_the_window_stays_open_over_midnight(appdata, monkeypatch):
     from tidyppt_station import gui, settings

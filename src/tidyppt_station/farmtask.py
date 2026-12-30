@@ -197,7 +197,8 @@ def run(argv: list[str], tried: int = 0) -> int:
     if (not done_sites or args.no_monitor or not s["monitor_after_download"]
             or (tried and not needs_monitor(farm, ended))):
         return code
-    result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True, how="自动")
+    result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True, how="自动",
+                      got=done_sites)
     return code or result
 
 

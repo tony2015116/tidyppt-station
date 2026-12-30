@@ -272,17 +272,18 @@ def paused_sites(schedules: list[dict]) -> set[str]:
 
 
 def still_waiting(farm: str, sites: list[str], schedules: list[dict], s: dict,
-                  task: str | None = None, day=None) -> list[str]:
+                  task: str | None = None, day=None, got=()) -> list[str]:
     """What the farm still waits for today before it is monitored ([] = monitor now).
     With `task`, a scheduled download just finished: the other tasks of the farm;
-    without, a download in the window: the other sites of the farm."""
+    without, a download in the window: the other sites of the farm. `got`: the sites that were
+    just downloaded, also when that was for old days, which mark_downloaded() does not record."""
     if task:
         return [f"定时任务“{t}”" for t in farm_tasks(farm, schedules, s)
-                if not downloaded_today("task", t, day)]
+                if t != task and not downloaded_today("task", t, day)]
     here, paused = sites_of(farm, sites, s), paused_sites(schedules)
     if not paused.issuperset(here):   # a farm that is paused as a whole is downloaded by hand: wait for all of it
         here = [site for site in here if site not in paused]
-    return [f"站点“{site}”" for site in here if not downloaded_today("site", site, day)]
+    return [f"站点“{site}”" for site in here if site not in got and not downloaded_today("site", site, day)]
 
 
 def waiting_text(farm: str, waiting: list[str]) -> str:

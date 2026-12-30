@@ -24,7 +24,7 @@ from . import notify, results, retry, runlog, settings
 
 
 def _monitor(farm: str | None, site: str | None, config_file: str | None, log_name: str | None,
-             append: bool, after_download: bool = False, how: str = "手动") -> int:
+             append: bool, after_download: bool = False, how: str = "手动", got=()) -> int:
     """Monitor a farm. after_download: a download of `site` just finished (as the task
     `log_name`, if that is a daily task); the farm is monitored only when all of it
     has been downloaded today."""
@@ -40,7 +40,7 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
     with handle:
         if after_download:
             task = log_name if config.schedule(log_name or "") else None
-            waiting = settings.still_waiting(farm, sites, config.schedules, s, task=task)
+            waiting = settings.still_waiting(farm, sites, config.schedules, s, task=task, got=[site, *got])
             if waiting:
                 log(settings.waiting_text(farm, waiting))
                 return 0

@@ -65,7 +65,7 @@ def test_export_in_the_window(farm, monkeypatch):
         dialog.export()
         out["running"] = (m.busy, str(m.b_run.cget("state")), str(m.b_export.cget("state")), dialog.win.winfo_exists())
         app.auto_monitor.set(True)      # a download is done during the export
-        monkeypatch.setattr(gui.settings, "still_waiting", lambda *a: [])
+        monkeypatch.setattr(gui.settings, "still_waiting", lambda *a, **k: [])
         out["after"] = app.after_download("一场")
 
         def wait():

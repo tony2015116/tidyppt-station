@@ -781,6 +781,7 @@ class StationApp(sdd_gui.App):
         self.look_link = self.nav.link("", self.toggle_look)
         self.show_look()
         root.after(3000, self.follow_system)
+        self.got: set[str] = set()       # the sites downloaded in this window today, whatever the days
         self.today, self.runs_seen = dt.date.today(), self.runs_stamp()
         root.after(30_000, self.tick)
 
@@ -812,6 +813,7 @@ class StationApp(sdd_gui.App):
             return
         chosen, before = (self.v["date_start"].get().strip(), self.v["date_end"].get().strip()), self.today
         self.today = today
+        self.got.clear()
         for back, span in self.date_buttons.values():
             if chosen == self.quick_range(back, span, before):
                 self.quick_dates(back, span)
@@ -1515,12 +1517,13 @@ class StationApp(sdd_gui.App):
         [] when the monitor started, None when there is no monitor this time."""
         if settings.covers_yesterday(self.downloading_last):
             settings.mark_downloaded(site)
+        self.got.add(site)
         farm = self.site_farm(site)
         if self.monitor.farm.get() == farm and not self.monitor.busy:
             self.monitor.show_farm(farm)
         if not self.auto_monitor.get():
             return None
-        waiting = settings.still_waiting(farm, self.profile_names(), self.config.schedules, self.station)
+        waiting = settings.still_waiting(farm, self.profile_names(), self.config.schedules, self.station, got=self.got)
         if waiting:
             self.append(settings.waiting_text(farm, waiting))
             return None
@@ -1555,8 +1558,10 @@ class StationApp(sdd_gui.App):
                 downloaded = title != "下载未完成" and not self.stop_event.is_set()
                 self.stats.refresh()
                 if self.fill_jobs and not self.stop_event.is_set():
-                    if downloaded and settings.covers_yesterday(self.downloading_last):
-                        settings.mark_downloaded(self.downloading_site)
+                    if downloaded:
+                        self.got.add(self.downloading_site)
+                        if settings.covers_yesterday(self.downloading_last):
+                            settings.mark_downloaded(self.downloading_site)
                     if self.next_fill():
                         continue
                 self.end_fill()
