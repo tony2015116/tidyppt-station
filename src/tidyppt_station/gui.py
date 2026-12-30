@@ -872,8 +872,7 @@ class StationApp(sdd_gui.App):
         self.nav.show()
         for label in (self.alerts.warning_label, self.monitor.results.detail):      # as wide as they are now
             label.event_generate("<Configure>", width=label.winfo_width())
-        self.stats.cells.resize()
-        self.stats.cells.draw()
+        self.stats.resize()
         self.nav_zoom.show()
         self.station["zoom"] = zoom
         settings.save(self.station)

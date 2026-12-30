@@ -50,15 +50,9 @@ class DayCells:
 
     def __init__(self, parent, on_pick):
         import tkinter as tk
-        from tkinter import font
 
         self.canvas = tk.Canvas(parent, bg=theme.C["page"], highlightthickness=0)
         self.resize()
-        family = font.nametofont("TkDefaultFont", root=self.canvas).actual("family")
-        self.fonts = {name: theme.named_font(self.canvas._root(), f"Cells_{name}", family, *how) for name, how in {
-            "text": (9,), "small": (8,), "bold": (9, "bold"), "tiny": (8, "bold"), "title": (10, "bold"),
-            "number": (15, "bold")}.items()}
-        self.images: dict = {}
         self.result: runstats.Result | None = None
         self.picked, self.over, self.on_pick = "", None, on_pick
         self.canvas.bind("<Configure>", lambda e: self.draw())
@@ -67,6 +61,14 @@ class DayCells:
         self.canvas.bind("<Leave>", lambda e: self.tell(None))
 
     def resize(self) -> None:
+        """The size of the screen and of the zoom."""
+        from tkinter import font
+
+        family = font.nametofont("TkDefaultFont", root=self.canvas).actual("family")
+        self.fonts = {name: theme.named_font(self.canvas._root(), f"Cells_{name}", family, *how) for name, how in {
+            "text": (9,), "small": (8,), "bold": (9, "bold"), "tiny": (8, "bold"), "title": (10, "bold"),
+            "number": (15, "bold")}.items()}
+        self.images: dict = {}
         self.scale = float(self.canvas.tk.call("tk", "scaling")) / (96 / 72)
         self.canvas.configure(height=round(self.HEIGHT * self.scale))
 
@@ -194,11 +196,12 @@ class Grid(DayCells):
     """测定站 × 数据日期: a row for each station, or for those of a batch with the same days. Its
     days stand under those of `above`."""
 
+    HEIGHT = 60         # at least
+
     def __init__(self, parent, above: DataCells, on_tell):
         super().__init__(parent, lambda day: None)
         self.above, self.on_tell, self.merged, self.day = above, on_tell, True, ""
         self.rows: list[list[datadays.Station]] = []
-        self.canvas.configure(height=60)
         self.canvas.bind("<MouseWheel>", lambda e: self.wheel(-1 if e.delta > 0 else 1))
         self.canvas.bind("<Button-4>", lambda e: self.wheel(-1))
         self.canvas.bind("<Button-5>", lambda e: self.wheel(1))
@@ -456,6 +459,13 @@ class StatsPage:
         settings.save(self.app.station)
         self.show_mode()
         self.refresh()
+
+    def resize(self):
+        """After a zoom."""
+        for cells in (self.cells, self.data.cells, self.data.grid):
+            cells.resize()
+        self.app.root.update_idletasks()        # they are drawn as wide as they are now
+        self.draw()
 
     def show_mode(self):
         """The cells, the tables and the buttons of 按运行日期 or of 按数据日期."""
