@@ -20,7 +20,7 @@ import datetime as dt
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import runlog, settings
+from . import fill, runlog, settings
 
 STATES = ("ok", "late", "fail", "off")
 NAMES = {"ok": "成功", "late": "已补上", "fail": "失败", "off": "没运行", None: ""}
@@ -141,6 +141,7 @@ class _Farm:
         self.farm, self.now, self.today = farm, now, now.date().isoformat()
         self.dates = [(now.date() - dt.timedelta(days=n)).isoformat() for n in range(days - 1, -1, -1)]
         self.files = _Files(root, s)
+        self.config, self.s, self.rules = config, s, {}
         self.sites = settings.sites_of(farm, [p.name for p in config.profiles], s) or [farm]
         self.plans = [r for r in records if r["kind"] == "plan"]
         self.since = records[0]["at"][:10] if records else "9999"
@@ -313,11 +314,11 @@ class _Farm:
         return "还缺，下次定时自动补下" if all(map(self.comes_again, missing)) else "还缺，请手动补下"
 
     def comes_again(self, unit: tuple[str, str, str]) -> bool:
-        """Whether tomorrow's daily run fetches this file (see tidypptsdd's plan_download)."""
+        """Whether tomorrow's daily run fetches this file (the rule is in fill.py)."""
         site, station, day = unit
-        first = (self.now.date() - dt.timedelta(days=settings.CATCH_UP_DAYS)).isoformat()
-        saved = self.files.of(site, station)
-        return (day >= first and bool(saved) and day > min(saved)
+        if site not in self.rules:
+            self.rules[site] = fill.Rule(site, self.config, self.s)
+        return (self.rules[site].wants(station, day, self.files.of(site, station), self.today)
                 and any(station in t["sites"].get(site, []) for t in self.current))
 
     def how(self, date: str, unit: tuple) -> str:
