@@ -49,7 +49,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PYTHONIOENCODING: utf-8
         run: |
-          gh release download --pattern tidyppt-station-windows.zip --dir speed-release
+          # the newest release that has its files: one that was just published gets them some minutes later
+          $last = gh api "repos/$env:GITHUB_REPOSITORY/releases" --jq '[.[] | select(any(.assets[]; .name == "tidyppt-station-windows.zip"))][0].tag_name'
+          gh release download $last --pattern tidyppt-station-windows.zip --dir speed-release
           Expand-Archive speed-release/tidyppt-station-windows.zip speed-release
           python packaging/startup.py dist/tidyppt-station speed-release/tidyppt-station | ForEach-Object { Write-Output "::notice title=startup (ms)::$_" }
           if ($LASTEXITCODE) { exit 1 }
