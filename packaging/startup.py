@@ -43,12 +43,6 @@ step("exe and Python")
 def main():
     import tkinter
     step("tkinter")
-    import numpy
-    step("numpy")
-    import pandas
-    step("pandas")
-    import openpyxl
-    step("openpyxl")
     import tidypptsdd.gui
     step("tidypptsdd")
     import tidypptsdm.gui
@@ -77,6 +71,9 @@ def main():
         step("window made")
         app.root.update()
         step("window drawn")
+        from tidyppt_station import later
+        later.load()
+        step("then libraries")
         with open(os.environ["PROBE_OUT"], "w") as out:
             json.dump([steps, inside], out)
         os._exit(0)

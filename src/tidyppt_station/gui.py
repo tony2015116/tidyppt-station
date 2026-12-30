@@ -29,8 +29,8 @@ from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import (alertlog, alerttasks, batches, export, guide, notify, results, runlog, runstats, scale, settings, theme,
-               update)
+from . import (alertlog, alerttasks, batches, export, guide, later, notify, results, runlog, runstats, scale,
+               settings, theme, update)
 from .datepick import date_field
 from .progress import ProgressTable
 from .statspage import StatsPage
@@ -1852,6 +1852,7 @@ def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False
     app = StationApp(root, Config.load())
     root.protocol("WM_DELETE_WINDOW", lambda: close_window(root, app.station))
     _schedule_folder(app)
+    root.after(200, later.load_quietly)     # the window is drawn by then
     if on_ready:
         on_ready(app)
     if autoclose_ms:
