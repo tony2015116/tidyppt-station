@@ -110,7 +110,7 @@ def words(board, tag="all"):
 def test_the_pages(appdata):
     from test_easier import one_farm, pages
 
-    from tidyppt_station import gui
+    from tidyppt_station import gui, scale, theme
 
     one_farm(appdata)
     out = {}
@@ -118,6 +118,8 @@ def test_the_pages(appdata):
     def look(app):
         try:
             app.tabs.select(gui.MONITOR)
+            if app.monitor.settings_open:       # room for the results, also on a screen of 1024 x 768
+                app.monitor.toggle_settings()
             view = app.monitor.results
             days, heads, feed = view.days, view.days.heads, view.days.feed
             old = summary()
@@ -153,6 +155,8 @@ def test_the_pages(appdata):
             feed.canvas.yview_moveto(0.5)
             pages(app)
             out["stays"] = before, feed.canvas.coords(title)[1] - feed.canvas.canvasy(0), feed.canvas.canvasy(0)
+            app.set_zoom(1.0)
+            pages(app)
             out["across"] = feed.bars[0].winfo_ismapped()
             view.show(summary(houses=9, days=5))
             pages(app)
@@ -161,9 +165,14 @@ def test_the_pages(appdata):
             pages(app)
             out["alerts"] = view.tree.winfo_ismapped(), str(view.detail.cget("text"))
         finally:
+            app.set_zoom(1.0)       # Tk keeps the size of its fonts for the next window
             app.root.after(50, app.root.destroy)
 
-    gui.run_gui(on_ready=look)
+    try:
+        gui.run_gui(on_ready=look)
+    finally:            # the next tests begin at 100 % and light
+        scale.S = scale.ZOOM = 1.0
+        theme.use("light")
     assert out["old"] == (1, 0) and out["button"] == "警报 1"
     assert out["ranges"] == ["近7天", "近14天", "全部 75 天"]
     assert out["heads"].count("1 栋") == 1 and "324" in out["heads"] and out["heads"].count("缺") == 3
