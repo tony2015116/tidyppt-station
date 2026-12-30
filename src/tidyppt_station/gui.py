@@ -479,7 +479,7 @@ class MonitorPanel(sdm_gui.App):
         field(1, 0, "站号位数", entry(self.v_width), "编号末尾几位是站号")
         field(1, 1, "站采食下降报警", entry(self.v_drop), "%（比前几天平均）")
         field(1, 2, "个体采食骤降", entry(self.v_pigdrop), "%（0 = 不检查）")
-        ttk.Label(grid, text="截止日期").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=3)
+        ttk.Label(grid, text="监控到哪天").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=3)
         last = date_field(grid, self.v_end, 11, latest=yesterday, empty="留空")
         last.grid(row=2, column=1, columnspan=2, sticky="w", pady=3)
         ttk.Label(last, text="留空 = 数据的最后一天", style="Muted.TLabel").pack(side="left", padx=(8, 0))
@@ -490,7 +490,7 @@ class MonitorPanel(sdm_gui.App):
         ttk.Radiobutton(kinds, text="CSV", value="csv", variable=self.v_format).pack(side="left", padx=(8, 0))
         ttk.Label(grid, text="表格格式").grid(row=2, column=6, sticky="w", padx=(28, 8), pady=3)
         kinds.grid(row=2, column=7, columnspan=2, sticky="w")
-        ttk.Label(grid, text="开始测定日期").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=3)
+        ttk.Label(grid, text="测定日期").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=3)
         starts = ttk.Frame(grid)
         starts.grid(row=3, column=1, columnspan=8, sticky="w", pady=3)
         ttk.Button(starts, text="按批次设置…", style="Small.TButton", command=self.edit_starts).pack(side="left")
@@ -514,14 +514,14 @@ class MonitorPanel(sdm_gui.App):
         else:
             self.fields.pack_forget()
             end = self.v_end.get().strip()
-            n = len(batches.of_farm(self.farm.get(), self.station.config.schedules, self.station.station))
+            n = len(batches.with_dates(self.farm.get(), self.station.config.schedules, self.station.station))
             self.fold_text.configure(
                 text=f"{self.v_days.get()} 天{'，到 ' + end if end else ''} · 低采食 {self.v_low.get()} kg/天 · "
                      f"未识别 {self.v_unid.get()}% · 站下降 {self.v_drop.get()}% · 个体骤降 {self.v_pigdrop.get()}%"
-                     + (f" · {n} 批设了开始测定日期" if n else ""))
+                     + (f" · {n} 批设了测定日期" if n else ""))
 
     def edit_starts(self):
-        """开始测定日期 of each batch of this farm."""
+        """测定日期 of each batch of this farm."""
         from tkinter import messagebox
 
         self.show_farm()
@@ -725,11 +725,11 @@ class MonitorPanel(sdm_gui.App):
             self.q.put(("line", f"场“{self.farm.get()}”的原始数据里还没有数据文件（NonEmptyCSVs）。", "bad"))
             self.q.put(("done", False, None, None, 0, 0))
             return
-        starts, problems = batches.station_starts(self.farm.get(), st.config, st.station)
+        dates, problems = batches.station_dates(self.farm.get(), st.config, st.station)
         for line in problems:
             self.q.put(("line", line, "warn"))
         missing = settings.not_downloaded(st.data_root(), self.farm.get(), st.profile_names(), st.station)
-        self._run({**s, "data": files, "start_dates": starts, "not_downloaded": missing})
+        self._run({**s, "data": files, "test_dates": dates, "not_downloaded": missing})
 
     def _run(self, s: dict) -> None:
         """As tidypptsdm's _work(), which does not hand over what the monitor found."""
@@ -758,7 +758,7 @@ class MonitorPanel(sdm_gui.App):
 
     @staticmethod
     def _monitor_args(s: dict) -> dict:
-        return {**sdm_gui.App._monitor_args(s), "start_dates": s.get("start_dates"),
+        return {**sdm_gui.App._monitor_args(s), "test_dates": s.get("test_dates"),
                 "not_downloaded": s.get("not_downloaded")}
 
 

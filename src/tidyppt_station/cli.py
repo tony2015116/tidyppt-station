@@ -54,7 +54,8 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
             return 3
         log(f"数据监控完成。报告：{result['report']}")
         summary = results.save(farm, result)
-        message = notify.monitor_alerts(farm, summary) if summary and how == "自动" and s["notify"] else None
+        message = notify.monitor_alerts(farm, summary) \
+            if summary and how == "自动" and s["notify"] and not settings.all_over(result) else None
         if message:
             problem = notify.show(*message, link=Path(summary["report"]).resolve().as_uri())
             log(f"没有显示通知：{problem}" if problem else f"已在右下角通知：{message[0]}。")

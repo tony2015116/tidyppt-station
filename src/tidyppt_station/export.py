@@ -25,10 +25,12 @@ def farm_batches(farm: str, config, s: dict) -> tuple[list, list[str]]:
     """The batches of the farm for tidypptsdm, and what could not be used."""
     from tidypptsdm._export import Batch
 
-    dates, out, problems = batches.of_farm(farm, config.schedules, s), [], []
+    starts, ends = (batches.of_farm(farm, config.schedules, s, key) for key in (batches.KEY, batches.ENDS))
+    out, problems = [], []
     for name, locations in batches.tasks_of(farm, config.schedules, s).items():
         try:
-            out.append(Batch(name, batches.stations_of(locations, config.groups), dates.get(name, "")))
+            out.append(Batch(name, batches.stations_of(locations, config.groups), starts.get(name, ""),
+                             ends.get(name, "")))
         except ValueError as error:
             problems.append(f"⚠ 批次“{name}”的测定站没有用上：{error}")
     return out, problems
@@ -79,7 +81,7 @@ class ExportDialog:
         date_field(days, self.start, empty="留空").pack(side="left")
         ttk.Label(days, text="到").pack(side="left", padx=8)
         date_field(days, self.end, empty="留空").pack(side="left")
-        ttk.Label(days, text="留空 = 从开始测定到最后一个完整的一天", style="Muted.TLabel").pack(side="left", padx=(10, 0))
+        ttk.Label(days, text="留空 = 从始测日期到结测日期（没结测的到最后一个完整的一天）", style="Muted.TLabel").pack(side="left", padx=(10, 0))
         field(1, "日期", days)
 
         area = table = ttk.Frame(body)
@@ -95,7 +97,7 @@ class ExportDialog:
             table.bind("<Configure>", lambda e: canvas.configure(scrollregion=(0, 0, e.width, e.height)))
         for batch in self.batches:
             check(table, batch.name, f"{station_summary(batch.stations)}　"
-                  + (f"{batch.start} 开始测定" if batch.start else "没有设置开始测定日期"), self.chosen[batch.name])
+                  + (batches.span_text(batch.start, batch.end) or "没有设置测定日期"), self.chosen[batch.name])
         if others:
             check(table, OTHER, station_summary(others), self.chosen[""])
         if not self.batches:

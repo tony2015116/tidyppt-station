@@ -498,7 +498,7 @@ def test_window_batches_of_a_farm_task(appdata, monkeypatch):
     assert out["batches"] == ["一场全场", "b2"]
     assert out["saved"] == ["新全场", "b3", "新全场"]
     assert out["starts"] == {"新全场": "2026-12-01", "新全场/b3": "2026-12-20"}
-    assert out["shown"] == "新全场 2026-12-01　b3 2026-12-20"
+    assert out["shown"] == "新全场 2026-12-01 起　b3 2026-12-20 起"
 
 
 @pytest.mark.skipif(not has_display(), reason="no display")
@@ -700,13 +700,13 @@ def test_batch_start_dates():
         {"name": "batch3", "profile": "二场", "locations": "没有的分组"}])
     s = {"farms": {"西区": "一场"}}
     assert batches.tasks_of("一场", config.schedules, s) == {"batch1": ["一区二栋", "301"], "batch2": ["202,203"]}
-    assert batches.station_starts("一场", config, s) == ({}, [])
+    assert batches.station_dates("一场", config, s) == ({}, [])
     batches.set_dates("一场", {"batch1": "2026-12-01", "batch2": "2026-12-20"}, config.schedules, s)
     batches.set_dates("二场", {"batch3": "2026-11-01"}, config.schedules, s)
     first, second = "2026-12-01", "2026-12-20"
-    assert batches.station_starts("一场", config, s) == (
-        {"201": [first], "202": [first, second], "301": [first], "203": [second]}, [])
-    starts, problems = batches.station_starts("二场", config, s)
+    assert batches.station_dates("一场", config, s) == (
+        {"201": [(first, None)], "202": [(first, None), (second, None)], "301": [(first, None)], "203": [(second, None)]}, [])
+    starts, problems = batches.station_dates("二场", config, s)
     assert starts == {} and "batch3" in problems[0]
     batches.set_dates("一场", {"batch1": "", "batch2": second}, config.schedules, s)
     one, two, three = (config.schedule(f"batch{n}") for n in (1, 2, 3))
@@ -714,6 +714,43 @@ def test_batch_start_dates():
     assert not batches.follow(one, {**one, "name": "batch8"}, s, {"batch8": "batch1"})
     assert s["batch_starts"] == {"batch3": "2026-11-01", "batch9": second}
     assert batches.follow(three, None, s) and s["batch_starts"] == {"batch9": second}
+
+
+def test_batch_end_dates():
+    """A batch that has ended, and one without dates that follows it in a station."""
+    import datetime as dt
+
+    from tidypptsdd.config import Config
+
+    from tidyppt_station import batches, settings
+    from tidyppt_station.export import farm_batches
+
+    config = Config(schedules=[{"name": "b1", "profile": "一场", "locations": "101-102"},
+                               {"name": "b2", "profile": "一场", "locations": "102-103"},
+                               {"name": "b3", "profile": "一场", "locations": "104"}])
+    s = {"batch_starts": {"b1": "2026-10-01"}, "batch_ends": {"b1": "2026-12-01"}}       # b2 and b3: no dates
+    one = ("2026-10-01", "2026-12-01")
+    assert batches.station_dates("一场", config, s) == ({"101": [one], "102": [one, (None, None)]}, [])
+    assert batches.short_text("一场", config.schedules, s) == "b1 2026-10-01 至 2026-12-01"
+    assert [(b.start, b.end) for b in farm_batches("一场", config, s)[0]] == [one, ("", ""), ("", "")]
+    old = config.schedule("b1")
+    assert batches.follow(old, {**old, "name": "b9"}, s, {"b9": "b1"})
+    assert s == {"batch_starts": {"b9": one[0]}, "batch_ends": {"b9": one[1]}}
+    assert batches.follow({**old, "name": "b9"}, None, s) and s == {"batch_starts": {}, "batch_ends": {}}
+    today = dt.date.today()
+    ago = lambda n: (today - dt.timedelta(days=n)).isoformat()
+    hint = batches.BatchDates.hint
+    assert hint(ago(9), ago(2)) == "已结测 2 天" and hint(ago(9), ago(0)) == hint(ago(9)) == "今天是第 10 天"
+    assert hint("", ago(-5)) == "监控到结测日期" and "之前" in hint(ago(2), ago(9)) and hint("") == "全部监控"
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    def over(day, *ends):
+        s = {"end_date": pd.Timestamp(day), "end_dates": {str(i): pd.Timestamp(e) for i, e in enumerate(ends)}}
+        return settings.all_over({"monitor": SimpleNamespace(settings=s)})
+
+    assert over(ago(2), ago(2)) and not over(ago(1), ago(1)) and not over(ago(2), ago(-3)) and not over(ago(2))
 
 
 def test_batches_of_one_farm_task():
@@ -732,8 +769,9 @@ def test_batches_of_one_farm_task():
     config = Config(schedules=[old, {"name": "b1", "profile": "二场", "locations": "501"}])   # b1 of another farm
     batches.set_dates("一场", {"b1": "2026-12-01", "b2": "2026-12-20"}, config.schedules, s)
     assert batches.of_farm("二场", config.schedules, s) == {}
-    assert batches.station_starts("一场", config, s)[0] == {
-        "101": ["2026-12-01"], "102": ["2026-12-01"], "103": ["2026-12-20"], "301": ["2026-12-20"]}
+    assert batches.station_dates("一场", config, s)[0] == {
+        "101": [("2026-12-01", None)], "102": [("2026-12-01", None)], "103": [("2026-12-20", None)],
+        "301": [("2026-12-20", None)]}
     plan = runlog.tasks_now(config, s)
     assert plan[0]["sites"] == {"一场": ["101", "102", "103"], "西区": ["301"]} and "batches" not in plan[1]
     assert [(t["name"], t["task"], t["sites"]) for t in runlog.by_batch(plan)] == [
@@ -771,9 +809,13 @@ def test_scheduled_monitor_uses_the_batch_start_dates(appdata):
     settings.save({**settings.load(), "batch_starts": {"batch1": "2024-05-23"}})
     assert cli.main(["monitor", "--farm", "一场", "--log", "t"]) == 0
     log = (appdata / "appdata" / "tidyppt-station" / "logs" / "t.log").read_text(encoding="utf-8")
-    assert "其中 1 台从开始测定日期算起" in log
+    assert "其中 1 台从始测日期算起" in log
     page = next((appdata / "data" / "一场" / "监控结果").glob("*/index.html")).read_text(encoding="utf-8")
-    assert "2024-05-23 开始测定" in page
+    assert "2024-05-23 始测" in page
+    settings.save({**settings.load(), "batch_ends": {"batch1": "2024-05-23"}})       # 102 is in no batch
+    assert cli.main(["monitor", "--farm", "一场", "--log", "t"]) == 0
+    log = (appdata / "appdata" / "tidyppt-station" / "logs" / "t.log").read_text(encoding="utf-8")
+    assert "1 台测定站在 2024-05-24 之前已经结测，没有监控：101" in log
 
 
 @pytest.mark.skipif(not has_display(), reason="no display")
@@ -812,7 +854,11 @@ def test_batch_start_dates_in_the_window(appdata, monkeypatch):
         dialog.save()
         dialog.vars["batch1"].set("2024/5/23")
         dialog.vars["batch2"].set("2024-05-20")
+        dialog.ends["batch2"].set("2024-05-19")
         dialog.save()
+        dialog.ends["batch2"].set("2024/6/30")
+        dialog.save()
+        out["ends"] = settings.load()["batch_ends"]
         out["closed"] = not dialog.win.winfo_exists()
         out["text"] = app.monitor.starts_text.get()
         tasks = app.manage_schedules()
@@ -831,11 +877,12 @@ def test_batch_start_dates_in_the_window(appdata, monkeypatch):
 
     gui.run_gui(autoclose_ms=200, on_ready=ready)
     assert out["rows"] == ["batch1", "batch2"]
-    assert len(warned) == 1 and "batch1" in warned[0]
-    assert out["closed"] and out["text"] == "batch1 2024-05-23　batch2 2024-05-20"
+    assert len(warned) == 2 and "batch1" in warned[0] and "结测日期 2024-05-19 在始测日期 2024-05-20 之前" in warned[1]
+    assert out["closed"] and out["text"] == "batch1 2024-05-23 起　batch2 2024-05-20 至 2024-06-30"
+    assert out["ends"] == {"batch2": "2024-06-30"} and settings.load()["batch_ends"] == {}
     assert out["renamed"] == {"一批": "2024-05-23", "二批": "2024-05-20"}
     assert out["deleted"] == {"一批": "2024-05-23"}
-    assert "其中 1 台从开始测定日期算起" in out["log"]
+    assert "其中 1 台从始测日期算起" in out["log"]
 
 
 def test_task_folder_follows_the_settings():
