@@ -25,15 +25,19 @@ jobs:
           python-version: "3.12.10"   # part of the runtime, see packaging/versions.txt
       - run: pip install -c packaging/versions.txt ".[exe,test]"
       - run: pytest -q -rs
-      - name: How fast the window is, beside the main branch
+      - name: How fast the window is, beside the last release
         if: github.event_name == 'pull_request'
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --depth 1 origin main
-          git worktree add main-branch FETCH_HEAD
-          python packaging/speed.py main-branch | ForEach-Object { Write-Output "::notice title=speed (ms)::$_" }
+          $last = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          git fetch --depth 1 origin tag $last
+          git worktree add last-version $last
+          Write-Output "::notice title=speed::beside $last"
+          python packaging/speed.py last-version | ForEach-Object { Write-Output "::notice title=speed (ms)::$_" }
           if ($LASTEXITCODE) { exit 1 }
-          git worktree remove --force main-branch
+          git worktree remove --force last-version
       - run: pyinstaller --noconfirm packaging/tidyppt-station.spec
       - run: python packaging/make_app.py
       - name: Self-test of the exe (window, browsers, monitor)

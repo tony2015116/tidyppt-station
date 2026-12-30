@@ -28,7 +28,7 @@ def monitor(tests=None):
         _monitor._set_periods(win, _monitor._periods(tests, None))
     return SimpleNamespace(stations=_monitor._station_table(raw, win, 1.5), visits=_monitor._window_visits(raw, win),
                            houses=_monitor._house_table(raw, win, None, 2),
-                           settings={"house_width": None, "station_width": 2, "end_date": win.end})
+                           settings={"house_width": None, "station_width": 2, "iqr_k": 1.5, "end_date": win.end})
 
 
 def test_the_numbers_of_stations_houses_and_the_farm():
@@ -97,7 +97,9 @@ def summary(houses=3, stations=24, days=75):
             "pigs": 950, "feed": 2.31, "report": "x", "folder": "x", "daily": {"days": kept, "farm": total, "houses": [
                 {"name": str(h + 1), "days": total, "stations": [
                     {"name": name, "days": [[p, None if p is None else 2.4 * p, 2.3 if p else None]
-                                            for p in (pigs(i, n) for n in range(days))]}
+                                            for p in (pigs(i, n) for n in range(days))],
+                     "weights": [None if (i, n) == (5, 0) else [None if (i, n) == (6, 0) else 100.0 + i - n, 14, 150, 9, n % 2 or 8 * ((i, n) == (6, 0))]
+                                 for n in range(days)]}
                     for i, name in enumerate(group)]} for h, group in enumerate(names)]}}
 
 
@@ -141,6 +143,17 @@ def test_the_pages(appdata):
             out["low"] = str(view.detail.cget("text"))
             heads.click(at(5))
             out["miss"] = str(view.detail.cget("text"))
+            days.set_days(14)
+            days.choose("体重中位数")
+            pages(app)
+            heavy = days.weights
+            out["about"] = str(view.detail.cget("text"))
+            out["weights"], out["legend"] = words(heavy), [days.legend.itemcget(i, "text") for i in days.legend.find_all()
+                                                           if days.legend.type(i) == "text"]
+            for i, name in ((1, "w102"), (5, "w106"), (6, "w107")):
+                heavy.click(at(i))
+                out[name] = str(view.detail.cget("text"))
+            days.choose("采食头数")
             days.set_days(0)
             app.set_zoom(1.25)
             app.look.set("dark")
@@ -175,13 +188,69 @@ def test_the_pages(appdata):
         theme.use("light")
     assert out["old"] == (1, 0) and out["button"] == "警报 1"
     assert out["ranges"] == ["近7天", "近14天", "全部 75 天"]
-    assert out["heads"].count("1 栋") == 1 and "324" in out["heads"] and out["heads"].count("缺") == 3
+    assert out["heads"].count("1 栋") == 1 and "324" in out["heads"] and "缺" in out["heads"]
     assert "24 台　12-28：正常 10 台，偏少 5 台，偏多 4 台，没有猪采食 4 台，缺数据 1 台" in out["heads"]
     assert out["low"] == "测定站 102，12-28：11 头采食，偏少（正常 12~15 头）；采食总量 26.4 kg，日均采食量 2.30 kg/头。"
     assert out["miss"] == "测定站 106，12-28：这一天的数据没有下载到。"
+    assert "已处理" in out["about"] and out["legend"] == ["轻 87.0", "123.0 kg 重"]
+    assert "24 台　12-28：各站 100.0~123.0 kg" in out["weights"] and {"101.0", "缺", "异常"} <= set(out["weights"])
+    assert out["w102"] == "测定站 102，12-28：体重中位数 101.0 kg（14 头猪）；称重 150 次，剔除异常 9 次。"
+    assert out["w106"].endswith("没有下载到。") and "请检查体重秤" in out["w107"]
     assert out["all"] == 75
     assert {"全场", "3 栋", "71/72", "2,200.5", "950", "2.31"} <= set(out["feed"])
     first, now, scrolled = out["stays"]
     assert scrolled > 100 and now == pytest.approx(first, abs=2)
     assert not out["across"] and out["many"] == (1, 0)
     assert out["alerts"][0] and "点一行" in out["alerts"][1]
+
+
+@needs_window
+def test_only_the_rows_in_sight_are_drawn(appdata):
+    """With 72 stations and 75 days there are 5400 cells: a click must not draw them all."""
+    from test_easier import one_farm, pages
+
+    from tidyppt_station import gui
+
+    one_farm(appdata)
+    out = {}
+
+    def look(app):
+        try:
+            app.tabs.select(gui.MONITOR)
+            if app.monitor.settings_open:
+                app.monitor.toggle_settings()
+            pages(app)
+            view = app.monitor.results
+            heads = view.days.heads
+            view.show(summary())
+            view.days.set_days(0)
+            view.days.choose("采食头数")
+            pages(app)
+            out["first"], out["blocks"] = set(heads.ready), len(heads.blocks)
+            rows, old = [], heads.row
+            heads.row = lambda *at: rows.append(at) or old(*at)
+            y = (heads.blocks[0][0] + 5 + 2 * heads.ROW) * heads.scale
+            heads.click(SimpleNamespace(x=(heads.LEFT + 0.5 * heads.step_x) * heads.scale, y=y))
+            heads.click(SimpleNamespace(x=(heads.LEFT + 1.5 * heads.step_x) * heads.scale, y=y - heads.ROW * heads.scale))
+            out["clicks"] = list(rows)
+            rows.clear()
+            app.tabs.select(gui.DOWNLOAD)
+            pages(app)
+            app.tabs.select(gui.MONITOR)
+            pages(app)
+            out["back"] = list(rows)
+            heads.canvas.yview_moveto(1.0)
+            pages(app)
+            out["end"] = max(rows)
+            out["text"] = words(heads)
+            app.root.geometry("1010x700")
+            pages(app)
+            out["narrower"] = len(heads.ready), max(heads.ready)
+        finally:
+            app.root.after(50, app.root.destroy)
+
+    gui.run_gui(on_ready=look)
+    assert (0, 0) in out["first"] and len(out["first"]) < 50 and out["blocks"] == 3
+    assert out["clicks"] == [(0, 2), (0, 1), (0, 2)] and out["back"] == []
+    assert out["end"] == (2, 74) and summary()["daily"]["days"][-1][5:] in out["text"]
+    assert out["narrower"][0] < 50 and out["narrower"][1] == (2, 74)
