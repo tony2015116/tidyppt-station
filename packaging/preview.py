@@ -1,5 +1,5 @@
 """The pictures of the window in docs/img, with sample data and a real monitor run
-(Linux: for m in alerts clear download calendar monitor stats days settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+(Linux: for m in alerts clear download calendar monitor heads feed stats days settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
 import datetime as dt, os, shutil, subprocess, sys, webbrowser
 DARK = "dark" in sys.argv[2:]     # python packaging/preview.py stats dark -> stats-dark.png
 from pathlib import Path
@@ -65,7 +65,7 @@ if mode == "monitor":        # some trouble on the last day, so that there are a
     rows = [r for r in rows if not (r in today and r[2] == absent) and not (r[3] == other and f"{last} 09" < r[4] < f"{last} 24")]
     file.write_text("\n".join([head, *(",".join(r) for r in rows)]) + "\n", encoding="utf-8")
 OUT = Path(os.environ.get("PREVIEW_OUT", "docs/img"))
-NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts", "clear": "alerts-clear", "days": "stats-days"}
+NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts", "clear": "alerts-clear", "days": "stats-days", "heads": "monitor-heads", "feed": "monitor-feed"}
 
 
 def shot(app, window):
@@ -141,6 +141,30 @@ def run_history():
     runlog.path().write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out), encoding="utf-8")
 
 
+def daily_numbers():
+    """采食头数 and 采食量汇总 of three houses, with invented numbers."""
+    import json, random
+    from tidyppt_station import results
+    rnd, days = random.Random(4), [(TODAY - dt.timedelta(days=n + 1)).isoformat() for n in range(30)]
+    houses, odd = [], {("104", 0): 11, ("104", 1): 11, ("104", 2): 12, ("209", 0): 16, ("209", 1): 16, ("212", 0): 0, ("212", 1): 6, ("305", 3): None}
+    total = lambda cells: [len(cells) - sum(c[0] is None for c in cells), len(cells), sum(c[0] or 0 for c in cells), sum(c[1] or 0 for c in cells),
+                           sum((c[0] or 0) * (c[2] or 0) for c in cells) / sum(c[0] or 0 for c in cells)]
+    for h in "123":
+        stations = []
+        for i in range(1, 17):
+            name, usual, cells = f"{h}{i:02d}", rnd.choice((13, 14, 14, 15, 15)), []
+            for n in range(30):
+                pigs, each = odd.get((name, n), usual - (rnd.random() < 0.1)), 2.3 - 0.02 * n + rnd.gauss(0, 0.08)
+                cells.append([pigs, None if pigs is None else pigs * each * 1.02, each if pigs else None])
+            stations.append({"name": name, "days": cells})
+        houses.append({"name": h, "stations": stations, "days": [total([s["days"][n] for s in stations]) for n in range(30)]})
+    farm = [total([s["days"][n] for h in houses for s in h["stations"]]) for n in range(30)]
+    alerts = [["严重", "新", "212", "", "全天没有访问", ""], ["警告", "新", "104", "13918", "低采食", ""]]
+    file = results.file("一场"); file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"at": f"{TODAY}T07:50:00", "day": days[0], "rows": alerts, "stations": 48, "pigs": farm[0][2], "feed": farm[0][4],
+                                "report": "", "folder": "", "daily": {"days": days, "houses": houses, "farm": farm}}), encoding="utf-8")
+
+
 def ready(app):
     r = app.root
     app.v["password"].set("password"); app.remember.set(True)
@@ -158,6 +182,16 @@ def ready(app):
         app.tabs.select(gui.STATS); r.after(1500, shot, app, r)
     elif mode == "days":
         app.tabs.select(gui.STATS); app.stats.set_mode("data"); r.after(2500, shot, app, r)
+    elif mode in ("heads", "feed"):
+        for site in ("一场", "一场-西区"):
+            settings.mark_downloaded(site)
+        app.monitor.v_days.set("30"); app.monitor.toggle_settings()
+        app.tabs.select(gui.MONITOR); app.monitor.show_farm("一场"); r.update()
+        days = app.monitor.results.days
+        days.choose("采食头数" if mode == "heads" else "采食量汇总"); r.update()
+        if mode == "heads":
+            days.heads.chosen = ("104", days.found["days"][0]); days.draw(again=True); days.explain()
+        r.after(900, shot, app, r)
     elif mode == "monitor":
         for site in ("一场", "一场-西区"):
             settings.mark_downloaded(site)
@@ -223,6 +257,8 @@ def ready(app):
 
 if mode == "clear":
     gui.alertlog.count = lambda site, days=None: (0, 0) if days else (61, 30)
+if mode in ("heads", "feed"):
+    daily_numbers()
 if mode in ("alerts", "clear"):
     alert_history()
 if mode in ("stats", "days", "download", "calendar"):

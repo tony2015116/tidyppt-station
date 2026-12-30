@@ -764,7 +764,7 @@ class MonitorPanel(sdm_gui.App):
         if found is None:
             self.q.put(("done", False, None, None, 0, 0))
             return
-        results.save(self.farm.get(), found)
+        results.save(self.farm.get(), found, s.get("not_downloaded"))
         levels = found["watch"].alerts["level"]
         self.q.put(("done", True, found["report"], found["folder"], int((levels != "absent").sum()),
                     int((levels == "danger").sum())))
@@ -886,6 +886,7 @@ class StationApp(sdd_gui.App):
         for label in (self.alerts.warning_label, self.monitor.results.detail):      # as wide as they are now
             label.event_generate("<Configure>", width=label.winfo_width())
         self.stats.resize()
+        self.monitor.results.days.resize()
         self.nav_zoom.show()
         self.station["zoom"] = zoom
         settings.save(self.station)
@@ -907,6 +908,7 @@ class StationApp(sdd_gui.App):
             theme.switch(self.root, look)
             self.nav.show()
             self.stats.draw()
+            self.monitor.results.days.draw(again=True)
         self.look_link.configure(text="浅色模式" if theme.is_dark() else "深色模式")
 
     def follow_system(self):
