@@ -1,5 +1,8 @@
 """The 运行统计 tab: how many days the downloads and monitors of a farm went well, a coloured
-cell for each day, and what failed and why. The numbers come from runstats.py."""
+cell for each day, and what failed and why. The numbers come from runstats.py.
+
+按数据日期 shows another count in its place (datadays.py): whether the data of each day are
+there, and a row of days for each station. Its part of the page is DataPart."""
 
 from __future__ import annotations
 
@@ -8,13 +11,17 @@ import datetime as dt
 import queue
 import threading
 
-from . import runlog, runstats, theme
+from . import datadays, runlog, runstats, settings, theme
 from .runstats import DOWNLOAD, MONITOR, NAMES, STATES
 from .skins import Tags
 
-COLORS = {"ok": "day_ok", "late": "day_late", "fail": "day_fail", "off": "day_off", None: "day_none"}     # in theme.C
+COLORS = {"ok": "day_ok", "late": "day_late", "fail": "day_fail", "off": "day_off", None: "day_none",
+          "part": "day_part", "miss": "day_fail", "empty": "day_empty"}     # in theme.C
 RANGES = ((7, "近7天"), (30, "近30天"), (90, "近90天"))
-TAGS = {"成功": "Ok", "已补上": "Info", "失败": "Bad", "没运行": "Muted"}
+TAGS = {"成功": "Ok", "已补上": "Info", "失败": "Bad", "没运行": "Muted",
+        "完成": "Ok", "部分": "Warn", "没有": "Bad", "监控过": "Ok", "要再监控": "Warn", "没监控": "Bad"}
+RUN, DATA = "run", "data"
+MODES = ((RUN, "按运行日期"), (DATA, "按数据日期"))
 ALL = "全部批次"
 STATS = 3               # this page in the bar at the top
 TABLES = {
@@ -25,6 +32,10 @@ TABLES = {
             ("失败最多的测定站", 260)),
 }
 
+DATA_COLUMNS = (("数据日期", 104), ("数据下载", 80), ("应有", 60), ("有数据", 60), ("无数据", 60), ("缺", 50), ("数据监控", 90),
+                ("缺的测定站", 400))
+SECONDS = 1.5           # about what one file takes
+
 
 class DayCells:
     """数据下载 above 数据监控: a ring with the share of days that are complete, the days in
@@ -33,6 +44,9 @@ class DayCells:
     LEFT, TOP, ROW, CELL, COLUMN = 388, 30, 58, 34, 58
     HEIGHT = TOP + 2 * ROW + 2
     NUMBERS = 146
+    STATES, GOOD, LAST = STATES, ("ok", "late"), "今天"
+    NAMES = {DOWNLOAD: NAMES, MONITOR: NAMES}
+    ABOUT = {DOWNLOAD: "数据齐的天数", MONITOR: "监控过的天数"}
 
     def __init__(self, parent, on_pick):
         import tkinter as tk
@@ -98,34 +112,37 @@ class DayCells:
             day, kind = days[cell[0]], cell[1]
             state = day.download if kind == DOWNLOAD else day.monitor
             week = "一二三四五六日"[dt.date.fromisoformat(day.day).weekday()]
-            self.text(right, 10, f"{runstats.short(day.day)} 周{week}　{kind}：{NAMES[state] or '没有记录'}", "bold",
+            self.text(right, 10, f"{runstats.short(day.day)} 周{week}　{kind}：{self.words(day, kind, state)}", "bold",
                       anchor="e", tags="tell")
         else:
             self.text(right, 10, f"{runstats.short(days[0].day)} 至 {runstats.short(days[-1].day)}", color="muted",
                       anchor="e", tags="tell")
+
+    def words(self, day, kind: str, state) -> str:
+        return self.NAMES[kind][state] or "没有记录"
 
     def draw(self):
         self.canvas.delete("all")
         if not self.result or self.canvas.winfo_width() < 2:
             return
         C, days, step = theme.C, self.result.days, self.step()
-        for j, state in enumerate(STATES):
+        for j, state in enumerate(self.STATES):
             x = self.NUMBERS + self.COLUMN * j
             self.pill(x, 6, x + 9, 15, COLORS[state], 4.5)
-            self.text(x + 13, 10, NAMES[state], "small", "label")
+            self.text(x + 13, 10, self.NAMES[DOWNLOAD][state], "small", "label")
         gap = 1.5 if step > 12 else 1 if step > 6 else 0.5
         for r, kind in enumerate((DOWNLOAD, MONITOR)):
             y, count = self.TOP + r * self.ROW, self.result.count(kind)
-            known, middle = sum(count[s] for s in STATES), y + self.CELL / 2
+            known, middle = sum(count[s] for s in self.STATES), y + self.CELL / 2
             n = round(44 * self.scale)
-            self.image(0, middle - 22, theme.ring, n, 5 * self.scale, [(count[s], C[COLORS[s]]) for s in STATES],
+            self.image(0, middle - 22, theme.ring, n, 5 * self.scale, [(count[s], C[COLORS[s]]) for s in self.STATES],
                        C["day_none"], C["page"])
-            share = (count["ok"] + count["late"]) / known if known else None
+            share = sum(count[s] for s in self.GOOD) / known if known else None
             self.text(22, middle, "–" if share is None else f"{int(100 * share)}%",
                       "tiny" if share == 1 else "bold", anchor="center")
             self.text(54, middle - 8, kind, "title")
-            self.text(54, middle + 10, "数据齐的天数" if kind == DOWNLOAD else "监控过的天数", "small", "muted")
-            for j, state in enumerate(STATES):
+            self.text(54, middle + 10, self.ABOUT[kind], "small", "muted")
+            for j, state in enumerate(self.STATES):
                 x = self.NUMBERS + self.COLUMN * j
                 number = self.text(x, middle, str(count[state]), "number", "text" if count[state] else "faint")
                 self.text(self.canvas.bbox(number)[2] / self.scale + 2, middle + 3, "天", "small", "muted")
@@ -146,10 +163,194 @@ class DayCells:
             if i == marked and i != today:
                 self.text(x, y, runstats.short(day.day), "bold", anchor="center")
             elif i == today:
-                self.text(x if step > 26 else x + step / 2, y, "今天", "bold", anchor="center" if step > 26 else "e")
+                self.text(x if step > 26 else x + step / 2, y, self.LAST, "bold", anchor="center" if step > 26 else "e")
             elif (today - i) % every == 0 and (marked is None or abs(i - marked) * step > 44):
                 self.text(x, y, runstats.short(day.day), color="muted", anchor="center")
         self.tell(self.over if self.over and self.over[0] < len(days) else None)
+
+
+class DataCells(DayCells):
+    """The same for the days of data, up to yesterday."""
+
+    STATES, GOOD, LAST = datadays.STATES, ("ok",), "昨天"
+    NAMES = {DOWNLOAD: datadays.NAMES, MONITOR: datadays.MONITORED}
+    ABOUT = {DOWNLOAD: "所有测定站都有", MONITOR: "数据都监控过"}
+
+    def words(self, day, kind: str, state) -> str:
+        if day.to_come:
+            return "今天的下载还没有完成"
+        if state is None:
+            return "不用下载" if kind == DOWNLOAD else "没有要监控的数据"
+        if kind == MONITOR:
+            return {"part": "监控以后又补了数据，要再监控一次"}.get(state, self.NAMES[kind][state])
+        return {"ok": "所有测定站都有", "part": f"缺 {day.miss} 台", "miss": "一台都没有"}[state]
+
+
+class Grid(DayCells):
+    """测定站 × 数据日期: a row for each station, or for those of a batch with the same days. Its
+    days stand under those of `above`."""
+
+    def __init__(self, parent, above: DataCells, on_tell):
+        super().__init__(parent, lambda day: None)
+        self.above, self.on_tell, self.merged, self.day = above, on_tell, True, ""
+        self.rows: list[list[datadays.Station]] = []
+        self.canvas.configure(height=60)
+        self.canvas.bind("<MouseWheel>", lambda e: self.wheel(-1 if e.delta > 0 else 1))
+        self.canvas.bind("<Button-4>", lambda e: self.wheel(-1))
+        self.canvas.bind("<Button-5>", lambda e: self.wheel(1))
+
+    @property
+    def height(self) -> int:
+        return 30 if self.merged else 22
+
+    def left(self) -> float:
+        return self.LEFT + (self.above.canvas.winfo_rootx() - self.canvas.winfo_rootx()) / self.scale
+
+    def wheel(self, way: int):
+        if self.canvas.yview() != (0.0, 1.0):
+            self.canvas.yview_scroll(3 * way, "units")
+
+    def cell_at(self, event):
+        if not self.result or not self.result.days:
+            return None
+        row = int((self.canvas.canvasy(event.y) / self.scale - 4) // self.height)
+        i = int((event.x / self.scale - self.left()) // self.above.step())
+        return (i, row) if 0 <= row < len(self.rows) and 0 <= i < len(self.result.days) else None
+
+    def move(self, event):
+        self.tell(self.cell_at(event))
+
+    def tell(self, cell):
+        self.over = cell
+        if not cell:
+            self.on_tell("")
+            return
+        (i, row), group = cell, self.rows[cell[1]]
+        name = f"测定站 {group[0].name}" if len(group) == 1 else f"{group[0].batch} {len(group)} 台"
+        self.on_tell(f"{runstats.short(self.result.days[i].day)}　{name}：{datadays.FILES[group[0].days[i]] or '不用下载'}")
+
+    def draw(self):
+        canvas = self.canvas
+        canvas.delete("all")
+        if not self.result or canvas.winfo_width() < 2 or self.above.canvas.winfo_width() < 2:
+            return
+        self.rows = self.result.rows(self.merged, self.day)
+        left, step, tall = self.left(), self.above.step(), self.height
+        gap, side = 1.5 if step > 12 else 1 if step > 6 else 0.5, 4 if self.merged else 2
+        for n, group in enumerate(self.rows):
+            first, y = group[0], 4 + n * tall
+            middle = y + tall / 2
+            self.text(0, middle, first.batch if len(first.batch) < 7 else first.batch[:6] + "…", color="label")
+            names = datadays.names_text([s.name for s in group], 2)
+            self.text(80, middle, names if len(names) < 18 else names[:16] + "…", "bold")
+            if self.merged:
+                self.text(218, middle, f"{len(group)} 台", "small", "muted")
+            if first.missing:
+                self.text(268, middle, f"{'每台' if len(group) > 1 else ''}缺 {first.missing} 天", "bold", "bad")
+            elif any(first.days):
+                self.text(268, middle, "齐了", "small", "muted")
+            for i, state in enumerate(first.days):
+                self.pill(left + i * step + gap, y + side, left + (i + 1) * step - gap, y + tall - side, COLORS[state], 3)
+            if self.merged:
+                canvas.create_line(0, (y + tall) * self.scale, (left - 14) * self.scale, (y + tall) * self.scale,
+                                   fill=theme.C["border"])
+        if not self.rows:
+            self.text(0, 18, "这一天不缺数据" if self.day else "没有测定站", color="muted")
+        canvas.configure(scrollregion=(0, 0, 1, (8 + len(self.rows) * tall) * self.scale), yscrollincrement=round(11 * self.scale))
+
+
+class DataPart:
+    """按数据日期: its cells above, its tables below, in the places of those of 按运行日期."""
+
+    def __init__(self, page: "StatsPage", above, below):
+        import tkinter as tk
+
+        ttk = page.app.ttk
+        self.page, self.result, self.day = page, None, ""
+        self.cells = DataCells(above, self.pick)
+        self.tabs = ttk.Notebook(below)
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="测定站明细")
+        bar = ttk.Frame(frame, padding=(15, 8, 15, 0))
+        bar.pack(fill="x")
+        self.buttons = {}
+        for merged, text in ((True, "相同的合并"), (False, "每台一行")):
+            self.buttons[merged] = ttk.Button(bar, text=text, command=lambda m=merged: self.set_merged(m))
+            self.buttons[merged].pack(side="left", padx=(0, 6))
+        self.legend = tk.Canvas(bar, bg=theme.C["page"], highlightthickness=0, height=1, width=1)
+        self.legend.pack(side="right")
+        self.grid = Grid(frame, self.cells, page.set_hint)
+        scroll = ttk.Scrollbar(frame, command=self.grid.canvas.yview)
+        self.grid.canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y", padx=(0, 3), pady=2)
+        self.grid.canvas.pack(side="left", fill="both", expand=True, padx=(15, 4), pady=(4, 2))
+        frame = ttk.Frame(self.tabs)
+        self.tabs.add(frame, text="每日汇总")
+        self.tree = page.table(frame, DATA_COLUMNS, ("缺的测定站",))
+        self.mark()
+
+    def set_merged(self, merged: bool):
+        self.grid.merged = merged
+        self.grid.canvas.yview_moveto(0)
+        self.mark()
+        self.grid.draw()
+
+    def mark(self):
+        for merged, button in self.buttons.items():
+            button.configure(style="SmallOn.TButton" if merged == self.grid.merged else "Small.TButton")
+
+    def pick(self, day: str):
+        self.day = day
+        self.grid.canvas.yview_moveto(0)
+        self.page.draw()
+
+    def draw_legend(self):
+        canvas, grid, x = self.legend, self.grid, 0
+        canvas.delete("all")
+        for state, text in (("ok", "有数据"), ("empty", "无数据（也算有）"), ("miss", "缺"), (None, "不用下载")):
+            n = round(11 * grid.scale)
+            key = ("legend", COLORS[state], theme.C[COLORS[state]])
+            if key not in grid.images:
+                grid.images[key] = theme.rounded(canvas, n, n, 3 * grid.scale, theme.C[COLORS[state]], theme.C["page"])
+            canvas.create_image(x, n, image=grid.images[key], anchor="w")
+            item = canvas.create_text(x + n + 4 * grid.scale, n, text=text, anchor="w", font=grid.fonts["small"],
+                                      fill=theme.C["label"])
+            x = canvas.bbox(item)[2] + 14 * grid.scale
+        canvas.configure(width=round(x), height=2 * n)
+
+    def draw(self):
+        self.cells.picked, self.grid.day = self.day, self.day
+        self.cells.result = self.grid.result = self.result
+        self.cells.draw()
+        self.draw_legend()
+        self.grid.draw()
+        self.tree.delete(*self.tree.get_children())
+        if not self.result:
+            return
+        for day in reversed(self.result.days):
+            if self.day in ("", day.day):
+                due = day.ok + day.empty + day.miss
+                missing = [station for _, station, _ in self.result.missing(day.day)]
+                self.tree.insert("", "end", values=(
+                    day.day, datadays.NAMES[day.download], *((due, day.ok, day.empty, day.miss) if due else [""] * 4),
+                    datadays.MONITORED[day.monitor], datadays.names_text(missing)))
+
+    def head(self) -> tuple[str, bool]:
+        """What the page says above the tables, and whether something is missing."""
+        missing = self.result.missing(self.day)
+        stations = len({unit[:2] for unit in missing})
+        if self.day:
+            return f"只看 {self.day}：" + (f"缺 {stations} 台" if missing else "不缺数据"), bool(missing)
+        if missing:
+            return f"{stations} 台测定站缺数据，一共缺 {len(missing)} 个文件", True
+        return "数据都齐了" if any(d.download for d in self.result.days) else "还没有数据", False
+
+    def export_rows(self) -> tuple[list, list]:
+        """The titles and the rows of 导出表格 for 测定站明细: a line for each station."""
+        days = self.result.days
+        return (["批次", "站点", "测定站", "缺几天", *(d.day for d in days)],
+                [[s.batch, s.site, s.name, s.missing, *(datadays.FILES[state] for state in s.days)]
+                 for (s,) in self.result.rows(False, self.day)])
 
 
 class StatsPage:
@@ -161,7 +362,8 @@ class StatsPage:
         self.day = ""
         self.days = 30
         self.farm, self.batch = tk.StringVar(), tk.StringVar(value=ALL)
-        self.head_text, self.note = tk.StringVar(), tk.StringVar()
+        self.head_text, self.note, self.hint_text = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.mode = DATA if app.station.get("stats_by") == DATA else RUN
         page = ttk.Frame(parent, padding=(14, 12, 14, 10), style="Ground.TFrame")
         page.pack(fill="both", expand=True)
 
@@ -180,11 +382,14 @@ class StatsPage:
             self.range_buttons[days] = strip.add(
                 ttk.Button(strip.frame, text=text, command=lambda d=days: self.set_days(d)), 6)
         strip.line()
-        strip.label("按运行的日期统计，窗口里和定时运行的都算", "StripMuted")
+        self.mode_buttons = {}
+        for mode, text in MODES:
+            self.mode_buttons[mode] = strip.add(
+                ttk.Button(strip.frame, text=text, command=lambda m=mode: self.set_mode(m)), 6)
 
         tk.Frame(card.outer, bg=theme.C["border"], height=1).pack(fill="x", padx=1)
-        self.cells = DayCells(card.line(pady=(10, 4)), self.pick)
-        self.cells.canvas.pack(fill="x")
+        above = card.line(pady=(10, 4))
+        self.cells = DayCells(above, self.pick)
 
         # from the bottom up, so that a low window shrinks the table and not the buttons
         bottom = ttk.Frame(page, style="Ground.TFrame")
@@ -194,7 +399,8 @@ class StatsPage:
         self.fill_button.pack(side="right")
         self.log_button = ttk.Button(bottom, text="查看当天日志", style="Ground.TButton", command=self.open_log)
         self.log_button.pack(side="right", padx=8)
-        ttk.Button(bottom, text="导出表格", style="Ground.TButton", command=self.export).pack(side="right")
+        self.export_button = ttk.Button(bottom, text="导出表格", style="Ground.TButton", command=self.export)
+        self.export_button.pack(side="right")
         ttk.Label(bottom, textvariable=self.note, style="Ground.Muted.TLabel").pack(side="left")
         card = theme.Card(page)
         card.outer.pack(fill="both", expand=True, pady=(12, 0))
@@ -202,45 +408,80 @@ class StatsPage:
         ttk.Label(head, text="明细", style="Section.TLabel").pack(side="left")
         self.head_label = ttk.Label(head, textvariable=self.head_text, style="Strong.TLabel")
         self.head_label.pack(side="left", padx=(12, 0))
-        self.all_button = ttk.Button(head, text="显示全部", style="Small.TButton", command=lambda: self.pick(""))
-        self.hint = ttk.Label(head, text="点上面的一格，只看那一天", style="Muted.TLabel")
+        self.all_button = ttk.Button(head, text="显示全部", style="Small.TButton", command=self.show_all)
+        self.hint = ttk.Label(head, textvariable=self.hint_text, style="Muted.TLabel")
         self.hint.pack(side="right")
 
-        self.tabs = ttk.Notebook(card.wide())
-        self.tabs.pack(fill="both", expand=True)
+        below = card.wide()
+        self.tabs = ttk.Notebook(below)
         self.trees, self.sorters = {}, []
         self.missing_days: dict[str, set[str]] = {}      # site -> the data days that are not complete
         self.missing_farms: dict[str, int] = {}          # farm -> how many stations wait for data
         for title, columns in TABLES.items():
             frame = ttk.Frame(self.tabs)
             self.tabs.add(frame, text=title)
-            tree = self.trees[title] = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", height=3)
-            for name, width in columns:
-                tree.heading(name, text=name, anchor="w")
-                tree.column(name, width=width, minwidth=40, anchor="w",
-                            stretch=name in ("原因", "说明", "失败最多的测定站"))
-            scroll = ttk.Scrollbar(frame, command=tree.yview)
-            tree.configure(yscrollcommand=Tags(tree, {name: TAGS.get for name in ("数据下载", "数据监控", "项目") if name in tree["columns"]}).scroll(scroll))
-            scroll.pack(side="right", fill="y", padx=(0, 3), pady=2)
-            tree.pack(side="left", fill="both", expand=True)
+            tree = self.trees[title] = self.table(frame, columns, ("原因", "说明", "失败最多的测定站"))
             tree.tag_configure("off", foreground=theme.C["muted"])
             tree.bind("<<TreeviewSelect>>", lambda e: self.selected())
-            self.sorters.append(theme.Sorter(tree))
         self.rows: dict[str, runstats.Row] = {}
+        self.data = DataPart(self, above, below)
         self.mark_days()
+        self.show_mode()
         app.root.after(150, self.poll)
 
+    def table(self, frame, columns: tuple, wide: tuple):
+        """A table with sorting and coloured tags; the columns in `wide` take the room that is left."""
+        ttk = self.app.ttk
+        tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show="headings", height=3)
+        for name, width in columns:
+            tree.heading(name, text=name, anchor="w")
+            tree.column(name, width=width, minwidth=40, anchor="w", stretch=name in wide)
+        scroll = ttk.Scrollbar(frame, command=tree.yview)
+        tags = Tags(tree, {name: TAGS.get for name in ("数据下载", "数据监控", "项目") if name in tree["columns"]})
+        tree.configure(yscrollcommand=tags.scroll(scroll))
+        scroll.pack(side="right", fill="y", padx=(0, 3), pady=2)
+        tree.pack(side="left", fill="both", expand=True)
+        self.sorters.append(theme.Sorter(tree))
+        return tree
+
     # ------------------------------------------------------------------ what is shown
+    def set_mode(self, mode: str):
+        if mode == self.mode:
+            return
+        self.mode = self.app.station["stats_by"] = mode
+        settings.save(self.app.station)
+        self.show_mode()
+        self.refresh()
+
+    def show_mode(self):
+        """The cells, the tables and the buttons of 按运行日期 or of 按数据日期."""
+        data = self.mode == DATA
+        for mode, button in self.mode_buttons.items():
+            button.configure(style="SmallOn.TButton" if mode == self.mode else "Small.TButton")
+        for widget in (self.cells.canvas, self.tabs, self.data.cells.canvas, self.data.tabs):
+            widget.pack_forget()
+        shown = self.data if data else self
+        shown.cells.canvas.pack(fill="x")
+        shown.tabs.pack(fill="both", expand=True)
+        self.fill_button.configure(text="补下缺的数据" if data else "补下选中的")
+        if data:
+            self.log_button.pack_forget()
+        else:
+            self.log_button.pack(side="right", padx=8, before=self.export_button)
+        self.export_button.pack_configure(padx=(0, 8) if data else 0)
+        self.set_hint("")
+        self.draw()
+
     def show_farm(self, farm: str):
         if farm and farm != self.farm.get() or not self.result or farm != self.result.farm:
             self.batch.set(ALL)
-            self.day = ""
+            self.day = self.data.day = ""
         self.farm.set(farm)
         self.refresh()
 
     def set_days(self, days: int):
         self.days = days
-        self.day = ""
+        self.day = self.data.day = ""
         self.mark_days()
         self.refresh()
 
@@ -264,10 +505,11 @@ class StatsPage:
         others = {DOWNLOAD: app.site_farm(), MONITOR: monitor.farm.get() if monitor else ""}
         self.asked += 1
         threading.Thread(target=self.count, daemon=True, args=(
-            self.asked, app.data_root(), farm, batch, self.days, others, dict(app.station), app.farm_names())).start()
+            self.asked, app.data_root(), farm, batch, self.days, others, dict(app.station), app.farm_names(),
+            self.mode == DATA)).start()
 
     def count(self, asked: int, root: str, farm: str, batch: str, days: int, others: dict, station: dict,
-              farms: list[str]):
+              farms: list[str], by_data: bool = False):
         try:
             records, config = runlog.read(), self.app.config
             result = runstats.compute(root, farm, config, station, records, days, batch) if farm else None
@@ -280,18 +522,20 @@ class StatsPage:
                 for row in one.rows:
                     for site, _, day in row.missing:
                         missing.setdefault(site, set()).add(day)
-            self.answers.put((asked, result, texts, missing, {name: len(one.missing()) for name, one in done.items()}))
+            data = datadays.compute(root, farm, config, station, records, days, batch) if by_data and farm else None
+            self.answers.put((asked, result, texts, missing, {name: len(one.missing()) for name, one in done.items()}, data))
         except Exception as error:  # noqa: BLE001 - say so on the page instead of showing old numbers
-            self.answers.put((asked, error, {}, {}, {}))
+            self.answers.put((asked, error, {}, {}, {}, None))
 
     def poll(self):
         try:
             while True:
-                asked, result, texts, days, farms = self.answers.get_nowait()
+                asked, result, texts, days, farms, data = self.answers.get_nowait()
                 if asked == self.asked:
                     self.missing_days, self.missing_farms = days, farms
                     stations = sum(farms.values())
                     self.app.nav.badge(STATS, "99+" if stations > 99 else str(stations) if stations else "")
+                    self.data.result = data
                     self.show(result, texts)
         except queue.Empty:
             pass
@@ -310,7 +554,29 @@ class StatsPage:
         self.day = day
         self.draw()
 
+    def show_all(self):
+        self.day = self.data.day = ""
+        self.draw()
+
     def draw(self):
+        if self.mode == RUN:
+            self.draw_runs()
+            return
+        self.data.draw()
+        for sorter in self.sorters:
+            sorter.again()
+        self.note.set("按定时任务里的测定站统计，手动和自动下载的都算。空格 = 始测以前、结测以后，或第一份数据以前。")
+        missing = False
+        if self.data.result is None:
+            self.head_text.set("正在统计…" if self.farm.get() else "先在“设置”页签保存站点并选数据文件夹")
+        else:
+            text, missing = self.data.head()
+            self.head_text.set(text)
+        self.place_head(self.data.day)
+        self.head_label.configure(foreground=theme.C["bad" if missing else "accent"])
+        self.fill_button.configure(state="normal" if missing else "disabled")
+
+    def draw_runs(self):
         self.cells.picked = self.day
         self.cells.draw()
         for tree in self.trees.values():
@@ -345,13 +611,10 @@ class StatsPage:
 
     def draw_head(self):
         missing = self.result.missing()
+        self.place_head(self.day)
         if self.day:
             self.head_text.set(f"只看 {self.day}")
-            self.all_button.pack(side="left", padx=10)
-            self.hint.pack_forget()
         else:
-            self.all_button.pack_forget()
-            self.hint.pack(side="right")
             if missing:
                 each = [f"{station}（{runstats.join(map(runstats.short, days), 3)}）" for station, days in missing.items()]
                 self.head_text.set(f"还有 {len(missing)} 台测定站的数据没补上：{runstats.join(each, 3)}")
@@ -362,6 +625,21 @@ class StatsPage:
             else:
                 self.head_text.set("还没有运行记录")
         self.head_label.configure(foreground=theme.C["bad"] if missing and not self.day else theme.C["accent"])
+
+    def set_hint(self, text: str):
+        """text: the cell under the mouse, in words."""
+        self.hint_text.set(text or "点上面的一格，只看那一天")
+
+    def place_head(self, day: str):
+        """显示全部 when only one day is shown; else the hint, which 按数据日期 also needs then."""
+        if day:
+            self.all_button.pack(side="left", padx=10)
+        else:
+            self.all_button.pack_forget()
+        if day and self.mode == RUN:
+            self.hint.pack_forget()
+        else:
+            self.hint.pack(side="right")
 
     # ------------------------------------------------------------------ buttons
     def chosen(self) -> list[runstats.Row]:
@@ -375,7 +653,9 @@ class StatsPage:
     def fill(self):
         from tkinter import messagebox
 
-        missing = list(dict.fromkeys(unit for row in self.chosen() for unit in row.missing))
+        data = self.data.result if self.mode == DATA else None
+        missing = (data.missing(self.data.day) if data else
+                   list(dict.fromkeys(unit for row in self.chosen() for unit in row.missing)))
         if not missing:
             return
         if str(self.app.start_button.cget("state")) == "disabled":
@@ -384,7 +664,12 @@ class StatsPage:
         if unknown := sorted({site for site, _, _ in missing if self.app.config.profile(site) is None}):
             messagebox.showwarning("没有补下", f"站点“{'、'.join(unknown)}”已经删除，不能下载。", parent=self.app.root)
             return
-        self.app.fill(missing)
+        if data:
+            minutes = max(1, round(len(missing) * SECONDS / 60))
+            if not messagebox.askyesno("补下缺的数据", f"{len({u[:2] for u in missing})} 台测定站，一共 {len(missing)} 个文件，"
+                                                 f"大约要 {minutes} 分钟。现在下载吗？", parent=self.app.root):
+                return
+        self.app.fill(missing, data.spans() if data else None)
 
     def log_day(self) -> str:
         """The day whose log is meant: the cell that is picked, or the row that is selected, or today."""
@@ -410,17 +695,24 @@ class StatsPage:
     def export(self):
         from tkinter import filedialog, messagebox
 
-        title = self.tabs.tab("current", "text")
-        tree = self.trees[title]
+        tabs = self.data.tabs if self.mode == DATA else self.tabs
+        title = tabs.tab("current", "text")
+        if self.mode == DATA and self.data.result is None:
+            return
+        if title == "测定站明细":
+            columns, rows = self.data.export_rows()
+        else:
+            tree = self.data.tree if self.mode == DATA else self.trees[title]
+            columns, rows = tree["columns"], [tree.item(item, "values") for item in tree.get_children()]
         name = filedialog.asksaveasfilename(
             parent=self.app.root, title="导出表格", defaultextension=".csv", filetypes=[("CSV（Excel 可以打开）", "*.csv")],
-            initialfile=f"运行统计_{self.farm.get()}_{title}_{dt.date.today()}.csv")
+            initialfile=f"运行统计_{self.farm.get()}_{'按数据日期_' if self.mode == DATA else ''}{title}_{dt.date.today()}.csv")
         if not name:
             return
         try:
             with open(name, "w", encoding="utf-8-sig", newline="") as handle:
                 writer = csv.writer(handle)
-                writer.writerow(tree["columns"])
-                writer.writerows(tree.item(item, "values") for item in tree.get_children())
+                writer.writerow(columns)
+                writer.writerows(rows)
         except OSError as error:
             messagebox.showwarning("没有导出", f"文件写不进去（可能正用 Excel 打开）：{error}", parent=self.app.root)

@@ -866,7 +866,7 @@ class StationApp(sdd_gui.App):
         if theme.is_dark() != (look == "dark"):
             theme.switch(self.root, look)
             self.nav.show()
-            self.stats.cells.draw()
+            self.stats.draw()
         self.look_link.configure(text="浅色模式" if theme.is_dark() else "深色模式")
 
     def follow_system(self):
@@ -1453,15 +1453,19 @@ class StationApp(sdd_gui.App):
                                date_range(job.date_start, job.date_end))
 
     # ------------------------------------------------------------------ 补下选中的
-    def fill(self, missing: list[tuple[str, str, str]]):
-        """Download these (site, station, day) one site after the other; what is complete is skipped."""
-        jobs: dict[str, tuple[set, set]] = {}
+    def fill(self, missing: list[tuple[str, str, str]], spans: dict | None = None):
+        """Download these (site, station, day) one site after the other; what is complete is skipped.
+        spans: {(site, station): its test days}: stations with others are downloaded apart, because
+        a download has the same days for all its stations."""
+        jobs: dict[tuple, tuple[set, set]] = {}
         for site, station, day in missing:
-            stations, days = jobs.setdefault(site, (set(), set()))
+            stations, days = jobs.setdefault((site, (spans or {}).get((site, station))), (set(), set()))
             stations.add(station)
             days.add(day)
         self.before_fill = [self.v[n].get() for n in ("profile", "locations", "date_start", "date_end")]
-        self.fill_jobs = [(site, sorted(stations), min(days), max(days)) for site, (stations, days) in jobs.items()]
+        self.again_before = self.again.get()
+        self.again.set(False)
+        self.fill_jobs = [(site, sorted(stations), min(days), max(days)) for (site, _), (stations, days) in jobs.items()]
         self.next_fill()
 
     def next_fill(self) -> bool:
@@ -1484,11 +1488,13 @@ class StationApp(sdd_gui.App):
         self.fill_jobs = []
         if self.before_fill:
             (site, *rest), self.before_fill = self.before_fill, None
+            self.again.set(self.again_before)
             self.load_profile(site)
             for name, value in zip(("locations", "date_start", "date_end"), rest):
                 self.v[name].set(value)
 
     before_fill: list | None = None
+    again_before = False
 
     def append(self, text: str):
         super().append(text)
