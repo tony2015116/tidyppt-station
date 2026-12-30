@@ -488,4 +488,4 @@ def test_stats_page(farm, monkeypatch, tmp_path):
     assert sorted(jobs) == [("http://a", "102", data, data), ("http://b", "301", data, data)]
     assert out["typed"] == ("一场", "999")
     assert "batch1,102" in (tmp_path / "x.csv").read_text(encoding="utf-8-sig")
-    assert [r["how"] for r in runlog.read() if r["kind"] == "download"][-2:] == ["手动", "手动"]
+    assert [r["how"] for r in runlog.read() if r["kind"] == "download" and not r["task"]] == ["手动", "手动"]
