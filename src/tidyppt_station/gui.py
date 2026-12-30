@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import queue
+import re
 import tempfile
 import threading
 import traceback
@@ -637,10 +638,16 @@ class MonitorPanel(sdm_gui.App):
         if not args[0] and not self.log_bar.shown:      # the reason is in the lines
             self.log_bar.toggle()
         self.station.stats.refresh()
+        self.go_on()
+
+    def go_on(self) -> None:
+        site, self.monitor_next = self.monitor_next, None
+        if site:
+            self.station.start_monitor(site)
 
     # ------------------------------------------------------------------ 导出合并数据
     exporting = False
-    monitor_next: str | None = None     # a site downloaded meanwhile: its farm is monitored after the export
+    monitor_next: str | None = None     # a site downloaded meanwhile: its farm is monitored after what runs now
 
     def export_data(self):
         """Ask what to export; the files are written in the background."""
@@ -711,9 +718,7 @@ class MonitorPanel(sdm_gui.App):
         else:
             self.bar["value"] = 0
             self.status.set("没有导出，原因见运行信息。")
-        site, self.monitor_next = self.monitor_next, None
-        if site:
-            self.station.start_monitor(site)
+        self.go_on()
 
     def _monitor_farm(self, s: dict) -> None:
         st = self.station
@@ -1462,6 +1467,7 @@ class StationApp(sdd_gui.App):
             stations, days = jobs.setdefault((site, (spans or {}).get((site, station))), (set(), set()))
             stations.add(station)
             days.add(day)
+        self.fill_came, self.fill_failed = False, 0
         self.before_fill = [self.v[n].get() for n in ("profile", "locations", "date_start", "date_end")]
         self.again_before = self.again.get()
         self.again.set(False)
@@ -1495,6 +1501,41 @@ class StationApp(sdd_gui.App):
 
     before_fill: list | None = None
     again_before = False
+    fill_came, fill_failed = False, 0       # whether there is data to monitor; the files that did not come
+
+    def filled(self, title: str, body: str):
+        """One download of 补下 is done: count what came, for after_fill()."""
+        found = re.match(r"有数据 (\d+) 个，无数据 (\d+) 个，失败 (\d+) 个", body)
+        if title == "下载未完成":               # it could not log in, or the site broke off
+            came = sum(state in ("ok", "empty") for state in self.table.state.values())
+            self.fill_came = self.fill_came or came > 0
+            self.fill_failed += max(1, len(self.table.state) - came)
+        elif found:
+            ok, empty, failed = map(int, found.groups())
+            self.fill_came = self.fill_came or ok + empty > 0
+            self.fill_failed += failed
+        else:                                   # all were complete already
+            self.fill_came = True
+
+    def after_fill(self, site: str, stopped: bool):
+        """补下 is over. With 全场下载完自动监控 the farm is monitored once, with the data that are
+        there: it does not wait for today's downloads of the other sites, as after_download() does."""
+        if self.monitor.farm.get() == self.site_farm(site) and not self.monitor.busy:
+            self.monitor.show_farm(self.site_farm(site))
+        if not self.auto_monitor.get():
+            return
+        if stopped:
+            self.append("补下已停止，没有自动监控。可以接着补下，或在“数据监控”页签点“运行监控”。")
+        elif not self.fill_came:
+            self.append("没有补到新的数据，没有自动监控。")
+        else:
+            if self.fill_failed:
+                self.append(f"还有 {self.fill_failed} 个文件没补到，先用已有的数据监控。补到后会再监控一次。")
+            if self.monitor.busy:
+                self.append("数据监控页签正在运行，等它完成后再监控一次。")
+                self.monitor.monitor_next = site
+            else:
+                self.start_monitor(site)
 
     def append(self, text: str):
         super().append(text)
@@ -1585,6 +1626,9 @@ class StationApp(sdd_gui.App):
                 title, body, ok = payload
                 downloaded = title != "下载未完成" and not self.stop_event.is_set()
                 self.stats.refresh()
+                filling = self.before_fill is not None
+                if filling:
+                    self.filled(title, body)
                 if self.fill_jobs and not self.stop_event.is_set():
                     if downloaded:
                         self.got.add(self.downloading_site)
@@ -1596,7 +1640,13 @@ class StationApp(sdd_gui.App):
                 if ok:      # no box to click away: the table and this line say it
                     stopped = self.stop_event.is_set()
                     self.set_status(f"{'已停止' if stopped else '✓ 下载完成'}：{body.partition('。')[0]}")
-                if downloaded:
+                if filling:
+                    if downloaded:
+                        self.got.add(self.downloading_site)
+                        if settings.covers_yesterday(self.downloading_last):
+                            settings.mark_downloaded(self.downloading_site)
+                    self.after_fill(self.downloading_site, self.stop_event.is_set())
+                elif downloaded:
                     self.after_download(self.downloading_site)
                 if not ok:
                     messagebox.showwarning(title, body, parent=self.root)
