@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 from ._version import __version__
-from . import retry, runlog, settings
+from . import notify, results, retry, runlog, settings
 
 
 def _monitor(farm: str | None, site: str | None, config_file: str | None, log_name: str | None,
@@ -53,7 +53,25 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
         if result is None:
             return 3
         log(f"数据监控完成。报告：{result['report']}")
+        summary = results.save(farm, result)
+        message = notify.monitor_alerts(farm, summary) if summary and how == "自动" and s["notify"] else None
+        if message:
+            problem = notify.show(*message, link=Path(summary["report"]).resolve().as_uri())
+            log(f"没有显示通知：{problem}" if problem else f"已在右下角通知：{message[0]}。")
     return 0
+
+
+def notify_failure(task: str, ended: dict, tried: int) -> None:
+    """A daily task that is not tried again today: say so at the lower right of the screen."""
+    from tidypptsdd import cli as sdd_cli
+
+    if not settings.load()["notify"]:
+        return
+    title, lines = notify.download_failed(task, ended, tried)
+    problem = notify.show(title, lines)
+    handle, log = sdd_cli._open_log(task, append=True)
+    with handle:
+        log(f"没有显示通知：{problem}" if problem else "已在右下角通知。")
 
 
 def run(argv: list[str]) -> int:
@@ -111,6 +129,8 @@ def _run_site(argv: list[str], tried: int = 0) -> int:
         lines = []
     again = _retry(args.log, given, tried) if task and code in (1, 2) else ""
     ended = (record.end(lines, retry=again) if record else None) or {}
+    if task and code in (1, 2) and not again:
+        notify_failure(task, ended, tried)
     if code not in (0, 1):   # 2: nothing was downloaded (no password, no site, ...)
         return code
     _mark_downloaded(args)
@@ -155,6 +175,8 @@ def _mark_downloaded(args) -> None:
 
     config = Config.load(Path(args.config) if args.config else None)
     site = args.profile or config.active_profile
+    if not settings.covers_yesterday(args.end or args.start or "9999"):
+        return
     settings.mark_downloaded(site, args.log if config.schedule(args.log or "") else None)
 
 

@@ -5,7 +5,11 @@ ttk's clam theme is used on Windows too: the native theme does not take colours.
 
 from __future__ import annotations
 
+import re
 import sys
+
+from . import scale
+from .scale import px
 
 LIGHT = {
     "window": "#FFFFFF", "page": "#FFFFFF", "head": "#F6F7F8", "border": "#E1E5E8", "line": "#C9CED3",
@@ -239,11 +243,11 @@ def apply(root) -> tuple[tuple, tuple]:
     style.map("SmallOn.TButton", background=[("active", C["accent_soft_hover"])])
 
     # check boxes, radio buttons, fields
-    n = 15
+    n = px(15)
     if not hasattr(root, "check_images"):       # kept: Tk does not, and the style goes on using them
         root.check_images = {key: tk.PhotoImage(master=root) for key in CHECKS}
     for key, (checked, fill, border) in CHECKS.items():
-        draw_check(root.check_images[key], n, checked, C[fill], C[border], gap=5)
+        draw_check(root.check_images[key], n, checked, C[fill], C[border], gap=px(5))
     img = root.check_images
     if "Station.indicator" not in style.element_names():
         style.element_create("Station.indicator", "image", img["off"],
@@ -263,6 +267,12 @@ def apply(root) -> tuple[tuple, tuple]:
         style.map(name, bordercolor=[("focus", accent)], lightcolor=[("focus", page)],
                   fieldbackground=[("disabled", C["disabled"]), ("readonly", page)],
                   foreground=[("disabled", C["faint"])])
+
+    if scale.S != 1:        # what clam draws in pixels of its own
+        style.configure("TRadiobutton", indicatorsize=10)
+        style.configure("TCombobox", arrowsize=14)
+        style.configure("TScrollbar", arrowsize=14)
+    style.configure("Drop.TButton", padding=(5, 2), width=2, foreground=C["muted"], bordercolor=C["small_border"])
 
     # tabs: the pages of the window (Main) and the tables inside 系统关注
     window, head, border = C["window"], C["head"], C["border"]
@@ -302,7 +312,7 @@ def apply(root) -> tuple[tuple, tuple]:
     # labels; Muted, Hint, Section and Alert are also used by the dialogs of tidypptsdd
     for name, options in {
         "Muted": dict(foreground=C["muted"]), "Hint": dict(foreground=accent), "Section": dict(font=title),
-        "Strong": dict(foreground=accent, font=bold),
+        "Strong": dict(foreground=accent, font=bold), "Number": dict(font=(ui, 15, "bold")),
         "Alert": dict(foreground=C["warn"], background=C["warn_bg"], padding=(12, 7)),
         "Strip": dict(background=C["strip"]), "StripMuted": dict(background=C["strip"], foreground=C["muted"]),
         "StripOk": dict(background=C["strip"], foreground=accent),
@@ -337,6 +347,54 @@ def boxed(parent, style: str = "TFrame", color: str = "page", border: str = "bor
     return outer, inner
 
 
+class Sorter:
+    """A click on the title of a column sorts the table by it, a second click the other way round.
+    orders: {column: its values in their order}, where that is not the alphabet."""
+
+    NUMBER = re.compile(r"-?\d[\d,]*(\.\d+)?(?=\s*(天|次|台|头|%|kg)?$)")
+
+    def __init__(self, tree, orders: dict | None = None):
+        self.tree, self.orders, self.by, self.down = tree, orders or {}, None, False
+        for column in tree["columns"]:
+            tree.heading(column, command=lambda c=column: self.click(c))
+
+    def click(self, column: str) -> None:
+        self.down = column == self.by and not self.down
+        self.mark("")
+        self.by = column
+        self.mark(" ▼" if self.down else " ▲")
+        self.again()
+
+    def mark(self, sign: str) -> None:
+        if self.by:
+            self.tree.heading(self.by, text=self.tree.heading(self.by, "text").rstrip(" ▲▼") + sign)
+
+    def clear(self) -> None:
+        """New rows in their own order."""
+        self.mark("")
+        self.by = None
+
+    def again(self) -> None:
+        """Sort by the same column again, after the rows were filled in anew. Empty cells stay at the end."""
+        if not self.by:
+            return
+        cells = [(str(self.tree.set(item, self.by)).strip(), item) for item in self.tree.get_children()]
+        filled = [(text, item) for text, item in cells if text]
+        filled.sort(key=self.key([text for text, _ in filled]), reverse=self.down)
+        for i, (_, item) in enumerate(filled + [cell for cell in cells if not cell[0]]):
+            self.tree.move(item, "", i)
+
+    def key(self, texts: list[str]):
+        order = self.orders.get(self.by)
+        if order:
+            return lambda cell: order.index(cell[0]) if cell[0] in order else len(order)
+        plain = [text.replace("持续", "").strip() if text != "新" else "1" for text in texts]
+        if all(self.NUMBER.match(text) for text in plain):
+            numbers = {text: float(self.NUMBER.match(p)[0].replace(",", "")) for text, p in zip(texts, plain)}
+            return lambda cell: numbers[cell[0]]
+        return lambda cell: cell[0]
+
+
 class NavBar:
     """The pages of a notebook in one thin line, the open one underlined; links on the right."""
 
@@ -358,6 +416,7 @@ class NavBar:
             mark = tk.Frame(holder, bg=C["page"], height=2)
             mark.pack(fill="x", padx=12)
             self.items.append((label, mark))
+        self.badges: dict[int, tuple] = {}
         tabs.enable_traversal()     # Ctrl+Tab
         tabs.bind("<<NotebookTabChanged>>", lambda e: self.show(), add="+")
 
@@ -366,6 +425,24 @@ class NavBar:
         for i, (label, mark) in enumerate(self.items):
             label.configure(style="NavOn.TLabel" if i == current else "Nav.TLabel")
             mark.configure(bg=C["accent"] if i == current else C["page"])
+
+    def badge(self, i: int, text: str = "") -> None:
+        """A red dot with a short text at the upper right of a page's title; "" takes it away."""
+        import tkinter as tk
+
+        old = self.badges.pop(i, None)
+        if old:
+            old[1].destroy()
+        if not text:
+            return
+        label, size = self.items[i][0], px(15)
+        image = rounded(self.row, size if len(text) < 2 else px(8 + 6 * len(text)), size, size / 2, C["day_fail"], C["page"])
+        dot = tk.Label(self.row, image=image, text=text, compound="center", bd=0, padx=0, pady=0, bg=C["page"],
+                       fg="#FFFFFF", font=("TkDefaultFont", 7, "bold"), cursor="hand2")
+        dot.image = image       # Tk does not keep it
+        dot.place(in_=label, relx=1.0, x=str(-px(15)), y=str(px(2)))
+        dot.bind("<Button-1>", lambda e: self.tabs.select(i))
+        self.badges[i] = (text, dot)
 
     def link(self, text: str, command):
         label = self.ttk.Label(self.row, text=text, style="NavLink.TLabel", cursor="hand2")
@@ -459,14 +536,15 @@ class Strip:
 class LogBar:
     """运行日志: one line with the newest entry; a click shows all of it in `box`."""
 
-    def __init__(self, parent, mono, open_file):
+    def __init__(self, parent, mono, open_file, name: str = "运行日志"):
         import tkinter as tk
         from tkinter import ttk
 
         self.outer, inside = boxed(parent, "Log.TFrame", "log", padding=(10, 5))
         head = ttk.Frame(inside, style="Log.TFrame")
         head.pack(fill="x")
-        self.title = ttk.Label(head, text="运行日志 ▸", style="LogTitle.TLabel", cursor="hand2")
+        self.name = name
+        self.title = ttk.Label(head, text=f"{name} ▸", style="LogTitle.TLabel", cursor="hand2")
         self.title.pack(side="left")
         link = ttk.Label(head, text="打开日志文件", style="LogLink.TLabel", cursor="hand2")
         link.pack(side="right", padx=(12, 0))
@@ -481,7 +559,7 @@ class LogBar:
 
     def toggle(self):
         self.shown = not self.shown
-        self.title.configure(text="运行日志 ▾" if self.shown else "运行日志 ▸")
+        self.title.configure(text=f"{self.name} {'▾' if self.shown else '▸'}")
         if self.shown:
             self.body.pack(fill="both", expand=True, pady=(6, 0))
             self.box.see("end")

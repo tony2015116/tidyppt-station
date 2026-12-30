@@ -36,7 +36,7 @@ MODULE = "tidyppt_station"
 RAW, RESULTS = "原始数据", "监控结果"
 CATCH_UP_DAYS = 30        # a daily download also fetches what is missing in the days before (tidypptsdd: 7)
 DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True,
-            "batch_starts": {}, "look": "system"}
+            "batch_starts": {}, "look": "system", "notify": True, "window": {}}
 
 
 def folder() -> Path:
@@ -62,6 +62,7 @@ def use_own_folder() -> None:
     global _done
     if _done:
         return
+    from tidypptsdd import cli as sdd_cli
     from tidypptsdd import downloader, schedule
     from tidypptsdm import gui as sdm_gui
 
@@ -69,6 +70,7 @@ def use_own_folder() -> None:
     downloader.APP_NAME = APP_NAME            # config.json, logs, 系统关注历史.csv
     schedule.TASK_FOLDER = APP_NAME           # \tidyppt-station in the Task Scheduler
     schedule.exe_command = _exe_command
+    sdd_cli.CATCH_UP_DAYS = CATCH_UP_DAYS     # what 所有定时任务 says about a paused task
     old_monitor = Path(sdm_gui.SETTINGS_FILE)
     sdm_gui.SETTINGS_FILE = folder() / "monitor.json"
     _done = True
@@ -235,6 +237,13 @@ def mark_downloaded(site: str, task: str | None = None, day=None) -> None:
                 path.write_text(text, encoding="utf-8")
             except OSError:
                 pass
+
+
+def covers_yesterday(last: str) -> bool:
+    """A download up to this day got the newest data; one of old days only is not "today's download"."""
+    import datetime as dt
+
+    return str(last).strip() >= (dt.date.today() - dt.timedelta(days=1)).isoformat()
 
 
 def downloaded_today(kind: str, name: str, day=None) -> bool:

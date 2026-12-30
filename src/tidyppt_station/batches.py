@@ -20,6 +20,8 @@ import datetime as dt
 import re
 
 from . import settings
+from .datepick import date_field
+from .scale import px
 
 KEY = "batch_starts"
 
@@ -178,7 +180,7 @@ class BatchDates:
             return
         table = self.area
         if len(rows) > self.SHOWN:
-            canvas = tk.Canvas(self.area, height=self.SHOWN * 34, highlightthickness=0,
+            canvas = tk.Canvas(self.area, height=px(self.SHOWN * 34), highlightthickness=0,
                                background=ttk.Style().lookup("TFrame", "background"))
             bar = ttk.Scrollbar(self.area, command=canvas.yview)
             canvas.configure(yscrollcommand=bar.set)
@@ -199,7 +201,7 @@ class BatchDates:
             var.trace_add("write", update)
             update()
             ttk.Label(table, text=name).grid(row=i, column=0, sticky="w", padx=(0, 16), pady=4)
-            ttk.Entry(table, textvariable=var, width=12).grid(row=i, column=1, sticky="w", pady=4)
+            date_field(table, var, empty="全部监控").grid(row=i, column=1, sticky="w", pady=4)
             ttk.Label(table, textvariable=hint, style="Hint.TLabel", width=18).grid(row=i, column=2, sticky="w", padx=8)
             ttk.Label(table, text=text, style="Muted.TLabel").grid(row=i, column=3, sticky="w")
 

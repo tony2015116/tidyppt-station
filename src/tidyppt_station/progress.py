@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 
-from .theme import C, boxed
+from pathlib import Path
+
+from .theme import C, Sorter, boxed
 
 LINE = re.compile(r"[✓○✗]?\s*测定站 (.+?)，(\d{4}-\d\d-\d\d)(：有数据 → |：无数据 → | 失败：| 没有下载成功：)(.*)", re.S)
 KINDS = {"：有数据 → ": "ok", "：无数据 → ": "empty", " 失败：": "fail", " 没有下载成功：": "retry"}
@@ -16,11 +18,16 @@ STATES = {  # text, colour, background: keys of theme.C
 }
 COLUMNS = (("#", 44, "center"), ("测定站", 90, "center"), ("日期", 110, "center"), ("状态", 110, "center"),
            ("保存位置 / 说明", 420, "w"))
+SITE = re.compile(r"—— 站点 \d+/\d+：(.+?)（")
 
 
 class ProgressTable:
-    def __init__(self, parent):
+    def __init__(self, parent, folder_of=lambda site: "", open_file=lambda path: None):
+        """folder_of(site): where its files are, for a double click on a row."""
         from tkinter import ttk
+
+        self.folder_of, self.open_file = folder_of, open_file
+        self.site = ""
 
         self.outer, inside = boxed(parent, padding=0)
         self.tree = tree = ttk.Treeview(inside, columns=[c[0] for c in COLUMNS], show="headings", height=4,
@@ -35,10 +42,19 @@ class ProgressTable:
         scroll.pack(side="right", fill="y")
         tree.pack(side="left", fill="both", expand=True)
         self.hint = ttk.Label(tree, text="点“开始下载”后，这里每台测定站、每天一行，显示下载结果。", style="Muted.TLabel")
+        self.sorter = Sorter(tree)
+        tree.bind("<Double-1>", self.open_row)
         self.start([])
 
-    def start(self, todo: list[tuple[str, str]]) -> None:
+    def open_row(self, event) -> None:
+        file = self.files.get(self.tree.identify_row(event.y))
+        if file is not None and file.is_file():
+            self.open_file(file)
+
+    def start(self, todo: list[tuple[str, str]], site: str = "") -> None:
         """A new download of these (day, station); [] when they are not known beforehand."""
+        self.site, self.files = site, {}
+        self.sorter.clear()
         self.tree.delete(*self.tree.get_children())
         self.rows: dict[tuple[str, str], str] = {}
         self.state: dict[str, str] = {}
@@ -75,11 +91,13 @@ class ProgressTable:
         """A line of the download log."""
         if text.startswith("登录成功"):
             self._next()
-        elif text.startswith("—— 站点 "):   # the next site of a farm may have the same station numbers
-            self.rows = {}
+        elif site := SITE.match(text):   # the next site of a farm may have the same station numbers
+            self.site, self.rows = site[1], {}
         elif found := LINE.match(text):
             station, day, kind, note = found.groups()
             self.set(station, day, KINDS[kind], note)
+            if KINDS[kind] in ("ok", "empty") and self.folder_of(self.site):
+                self.files[self.rows[station, day]] = Path(self.folder_of(self.site)) / note.strip()
             self.tree.see(self.rows[station, day])
             self._next()
 

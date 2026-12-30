@@ -29,13 +29,19 @@ from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import alertlog, alerttasks, batches, export, guide, runlog, runstats, settings, theme, update
+from . import (alertlog, alerttasks, batches, export, guide, notify, results, runlog, runstats, scale, settings, theme,
+               update)
+from .datepick import date_field
 from .progress import ProgressTable
 from .statspage import StatsPage
 
 TITLE = "测定站一站式软件"
 ALERTS, DOWNLOAD, MONITOR, STATS, SETTINGS = 0, 1, 2, 3, 4
 PAGE = (14, 12, 14, 10)
+
+
+def yesterday() -> dt.date:
+    return dt.date.today() - dt.timedelta(days=1)
 
 
 def short_text(text: str, limit: int) -> str:
@@ -142,8 +148,9 @@ class AlertPanel(sdd_gui.AlertPanel):
         ttk.Button(head, text="刷新", command=self.refresh).pack(side="right")
         ttk.Label(head, textvariable=self.summary, style="Strong.TLabel").pack(side="left", padx=(12, 0))
         self.warning_label = ttk.Label(stats, textvariable=self.warning, style="Alert.TLabel", justify="left")
-        self.warning_label.bind("<Configure>", lambda e: self.warning_label.configure(wraplength=e.width - 24))
-        tabs = ttk.Notebook(stats)
+        self.warning_label.bind("<Configure>", lambda e: self.warning_label.configure(
+            wraplength=str(max(100, e.width - scale.px(24)))))
+        self.tabs = tabs = ttk.Notebook(stats)
         tabs.grid(row=2, column=0, sticky="nsew", pady=(6, 0))
         self.day_tree = self._tree(tabs, "每日汇总", self.DAY_COLUMNS)
         self.kind_tree = self._tree(tabs, "按警报类型", self.KIND_COLUMNS)
@@ -153,14 +160,58 @@ class AlertPanel(sdd_gui.AlertPanel):
             tree.configure(height=3)
             theme.align_headings(tree)
             tree.tag_configure("bad", foreground=theme.C["bad"], background=theme.C["bad_bg"])
+        self.sorters = [theme.Sorter(tree) for tree in (self.day_tree, self.kind_tree, self.station_tree,
+                                                        self.recent_tree)]
 
         self.load()
         self.win.after(150, self.pump)
         self.win.after(60_000, self.auto_refresh)
 
-    def refresh(self):
-        super().refresh()
-        entry = next((s for s in self.config.alert_schedules if s.get("name") == self.task_name()), None)
+    def load(self):
+        """The site was chosen: its address and its 定时删除."""
+        self.url.set(self.config.alert_urls.get(self.profile.get().strip(), ""))
+        entry = self.entry()
+        if entry:
+            self.minutes.set(str(entry.get("minutes", 10)))
+        self.refresh()
+
+    def entry(self) -> dict | None:
+        return next((s for s in self.config.alert_schedules if s.get("name") == self.task_name()), None)
+
+    asked = 0
+    seen: tuple = ()
+
+    def refresh(self, wait: bool = False):
+        """The state at once; 历史统计 is counted in the background, because a long history takes a second."""
+        self.show_state()
+        self.asked += 1
+        asked, site, sites, answer = self.asked, self.profile.get().strip(), self.app.profile_names(), []
+        self.seen = alertlog.stamp(), dt.datetime.now()
+
+        def count():
+            try:
+                answer.append(alertlog.statistics(site, sites))
+            except Exception as error:  # noqa: BLE001 - say so on the page
+                answer.append(error)
+
+        def look():
+            if asked != self.asked or not self.win.winfo_exists():
+                return
+            if not answer:
+                self.win.after(50, look)
+            elif isinstance(answer[0], Exception):
+                self.summary.set(f"记录读不出来：{answer[0]}")
+            else:
+                self.show(answer[0])
+
+        thread = threading.Thread(target=count, daemon=True)
+        thread.start()
+        if wait:
+            thread.join()
+        look()
+
+    def show_state(self):
+        entry = self.entry()
         if not entry:
             state, style = "定时删除未开启", "StripMuted"
         elif entry.get("paused"):
@@ -171,15 +222,48 @@ class AlertPanel(sdd_gui.AlertPanel):
         if others:
             state += f"（另有 {others} 个站点开着）"
         self.state_label.configure(text=state, style=f"{style}.TLabel")
-        self.today_text.set(self.task_text.get().partition("。")[2].replace("。", "　") or "还没有运行过")
-        for item in self.day_tree.get_children():
-            if str(self.day_tree.set(item, "出错")) not in ("", "0"):
-                self.day_tree.item(item, tags=("bad",))
+
+    def show(self, found: dict):
+        """What alertlog.statistics() counted."""
+        today = f"今天检查 {found['checks']} 次，删除 {found['deleted']} 条" if found["checks"] else ""
+        self.today_text.set("　".join(filter(None, (today, self.last_run().replace("。", "　").strip()))) or "还没有运行过")
+        repeated, others = found["repeated"], found["others"]
+        texts = []
+        if repeated:
+            shown = "；".join(f"{r['名字']} {r['次数']} 次（{r['类型']}，最近 {r['最近一次'][5:]}）" for r in repeated[:4])
+            more = f" 等 {len(repeated)} 个测定站" if len(repeated) > 4 else ""
+            texts.append(f"反复报警（24 小时内，同一测定站 1 小时内 3 次以上）：{shown}{more}。"
+                         "这通常是设备真有问题，删除警报解决不了，请到现场检查。")
+        if others:
+            texts.append(f"站点“{'、'.join(others)}”{'也' if repeated else ''}有反复报警，在上面选站点查看。")
+        self.warning.set("⚠ " + "\n".join(texts) if texts else "")
+        if texts:
+            self.warning_label.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        else:
+            self.warning_label.grid_remove()
+        self.app.nav.badge(ALERTS, "!" if texts else "")
+        total = found["total"]
+        self.summary.set(f"累计 {total} 次，{len(found['kinds'])} 种类型，{len(found['stations'])} 个测定站；"
+                         f"最近一次 {found['last']}" if total else "还没有记录")
+        self.tabs.tab(3, text="全部记录" if total <= alertlog.SHOWN else f"最近 {alertlog.SHOWN} 条")
+        bad = {r["名字"] for r in repeated}
+        for tree, rows, columns, marked in (
+                (self.day_tree, found["days"], self.DAY_COLUMNS, lambda r: r["出错"]),
+                (self.kind_tree, found["kinds"], self.KIND_COLUMNS, lambda r: False),
+                (self.station_tree, found["stations"], self.STATION_COLUMNS, lambda r: r["名字"] in bad),
+                (self.recent_tree, found["recent"], self.RECENT_COLUMNS, lambda r: False)):
+            tree.delete(*tree.get_children())
+            for row in rows:
+                tree.insert("", "end", values=[row.get(k, "") for k, _ in columns], tags=("bad",) if marked(row) else ())
+        for sorter in self.sorters:
+            sorter.again()
 
     def auto_refresh(self):
-        """While the tab is shown, read the history again every minute (the scheduled task adds to it)."""
+        """Every minute, when the scheduled task has added something; now and then without that,
+        because 反复报警 are those of the last 24 hours."""
         try:
-            if self.app.tabs.index("current") == ALERTS and not self.busy:
+            stamp, at = self.seen
+            if not self.busy and (stamp != alertlog.stamp() or dt.datetime.now() - at > dt.timedelta(minutes=15)):
                 self.refresh()
         except Exception:  # noqa: BLE001 - the window is closing
             return
@@ -308,7 +392,7 @@ class MonitorPanel(sdm_gui.App):
         self.v_end, self.v_time = tk.StringVar(value=s.get("end_date", "")), tk.StringVar(value=s["time"])
         self.farm = tk.StringVar(value=st.station["monitor_farm"])
         self.auto_text, self.sites_text, self.out_text = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        self.starts_text = tk.StringVar()
+        self.starts_text, self.when = tk.StringVar(), tk.StringVar()
         self.status = tk.StringVar(value="选择场，然后点“运行监控”；下载完成后也会自动运行。")
         page = ttk.Frame(holder, padding=PAGE)
         page.pack(fill="both", expand=True)
@@ -330,7 +414,8 @@ class MonitorPanel(sdm_gui.App):
 
         head = ttk.Frame(page)
         head.pack(fill="x", pady=(12, 6))
-        ttk.Label(head, text="运行信息", style="Section.TLabel").pack(side="left")
+        ttk.Label(head, text="监控结果", style="Section.TLabel").pack(side="left")
+        ttk.Label(head, textvariable=self.when, style="Strong.TLabel").pack(side="left", padx=(12, 0))
         st.stats_link(head, runstats.MONITOR)
         bottom = ttk.Frame(page)
         bottom.pack(side="bottom", fill="x", pady=(10, 0))
@@ -346,9 +431,10 @@ class MonitorPanel(sdm_gui.App):
         self.bar = ttk.Progressbar(bottom, mode="determinate", maximum=1.0, length=200)
         self.bar.pack(side="left")
         ttk.Label(bottom, textvariable=self.status).pack(side="left", padx=(10, 0))
-        outer, inside = theme.boxed(page, "Log.TFrame", "log", padding=2)
-        outer.pack(fill="both", expand=True)
-        self.log = theme.log_text(inside, st.mono_font, 5)
+        self.log_bar = theme.LogBar(page, st.mono_font, self.open_log, "运行信息")
+        self.log_bar.outer.pack(side="bottom", fill="x", pady=(8, 0))
+        self.log = self.log_bar.box
+        self.results = results.ResultView(st, page, self.open_report)
         self.log.mark_set("prog", "end")
         self.log.mark_gravity("prog", "left")
         holder.after(100, self._poll)
@@ -386,7 +472,10 @@ class MonitorPanel(sdm_gui.App):
         field(1, 0, "站号位数", entry(self.v_width), "编号末尾几位是站号，前面是栋号")
         field(1, 1, "站采食下降报警", entry(self.v_drop), "%（比前几天平均）")
         field(1, 2, "个体采食骤降", entry(self.v_pigdrop), "%（0 = 不检查）")
-        field(2, 0, "截止日期", entry(self.v_end, 11), "留空 = 数据的最后一天")
+        ttk.Label(grid, text="截止日期").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=3)
+        last = date_field(grid, self.v_end, 11, latest=yesterday, empty="留空")
+        last.grid(row=2, column=1, columnspan=2, sticky="w", pady=3)
+        ttk.Label(last, text="留空 = 数据的最后一天", style="Muted.TLabel").pack(side="left", padx=(8, 0))
         field(2, 1, "测定站类型", ttk.Combobox(grid, textvariable=self.v_station, state="readonly", width=8,
                                           values=list(sdm_gui.STATION_CHOICES)))
         kinds = ttk.Frame(grid)
@@ -444,6 +533,7 @@ class MonitorPanel(sdm_gui.App):
         st.station["monitor_farm"] = farm
         self.starts_text.set(short_text(batches.short_text(farm, st.config.schedules, st.station), 80))
         self._draw_fold()
+        self.show_results(farm)
         root = st.data_root()
         if not farm or not root:
             self.v_data.set("")
@@ -460,6 +550,31 @@ class MonitorPanel(sdm_gui.App):
         self.sites_text.set("　".join(
             f"{site} " + ("✓ 已下载" if settings.downloaded_today("site", site) else
                           "○ 定时已暂停" if site in paused else "○ 还没下载") for site in sites))
+
+    def show_results(self, farm: str) -> None:
+        """What the last monitor of the farm found, here or by a scheduled task."""
+        found = results.load(farm) if farm else None
+        if not self.results.show(found):
+            return
+        self.when.set(f"{found['day']} 的数据，{found['at'][5:16].replace('T', ' ')} 运行" if found else "")
+        self.last_report, self.last_folder = (Path(found["report"]), Path(found["folder"])) if found else (None, None)
+        for button, path in ((self.b_report, self.last_report), (self.b_folder, self.last_folder)):
+            button.configure(state="normal" if path and path.exists() else "disabled")
+
+    def _line(self, text: str, tag: str | None) -> None:
+        super()._line(text, tag)
+        self.log_bar.newest()
+
+    def open_log(self) -> None:
+        from tkinter import messagebox
+
+        from tidypptsdm._zh import LOG_NAME
+
+        path = Path(self.v_out.get() or ".") / LOG_NAME
+        if self.v_out.get() and path.exists():
+            sdd_gui.open_path(path)
+        else:
+            messagebox.showinfo("没有日志", "这个场还没有运行过监控。", parent=self.root)
 
     @staticmethod
     def open_dir(path: str):
@@ -511,6 +626,9 @@ class MonitorPanel(sdm_gui.App):
             self._exported(args[1])
             return
         super()._done(*args)
+        self.show_results(self.farm.get())
+        if not args[0] and not self.log_bar.shown:      # the reason is in the lines
+            self.log_bar.toggle()
         self.station.stats.refresh()
 
     # ------------------------------------------------------------------ 导出合并数据
@@ -604,7 +722,32 @@ class MonitorPanel(sdm_gui.App):
         for line in problems:
             self.q.put(("line", line, "warn"))
         missing = settings.not_downloaded(st.data_root(), self.farm.get(), st.profile_names(), st.station)
-        super()._work({**s, "data": files, "start_dates": starts, "not_downloaded": missing})
+        self._run({**s, "data": files, "start_dates": starts, "not_downloaded": missing})
+
+    def _run(self, s: dict) -> None:
+        """As tidypptsdm's _work(), which does not hand over what the monitor found."""
+        from tidypptsdm._zh import FileSink, TeeSink, open_log, run_zh
+
+        log = open_log(s["out"])
+        sink = TeeSink(sdm_gui._QueueSink(self.q), FileSink(log) if log else None)
+        found = None
+        try:
+            found = run_zh(s["data"], s["out"], sink, format=s["format"], end_date=s["end_date"] or None,
+                           **self._monitor_args(s))
+        except Exception:  # noqa: BLE001 - never leave the window waiting
+            sink.line("✗ 程序出错，详细信息已写入监控结果文件夹里的 tidypptsdm.log。", "bad")
+            sink.detail(traceback.format_exc())
+        finally:
+            if log:
+                log.write("\n")
+                log.close()
+        if found is None:
+            self.q.put(("done", False, None, None, 0, 0))
+            return
+        results.save(self.farm.get(), found)
+        levels = found["watch"].alerts["level"]
+        self.q.put(("done", True, found["report"], found["folder"], int((levels != "absent").sum()),
+                    int((levels == "danger").sum())))
 
     @staticmethod
     def _monitor_args(s: dict) -> dict:
@@ -638,6 +781,50 @@ class StationApp(sdd_gui.App):
         self.look_link = self.nav.link("", self.toggle_look)
         self.show_look()
         root.after(3000, self.follow_system)
+        self.today, self.runs_seen = dt.date.today(), self.runs_stamp()
+        root.after(30_000, self.tick)
+
+    # ------------------------------------------------------------------ left open for days
+    def tick(self):
+        """Twice a minute: a new day has begun, or a scheduled task has run meanwhile."""
+        try:
+            self.new_day()
+            seen = self.runs_stamp()
+            if seen != self.runs_seen:
+                self.runs_seen = seen
+                self.stats.refresh()
+                if not self.monitor.busy:
+                    self.monitor.show_farm()
+        finally:
+            self.root.after(30_000, self.tick)
+
+    @staticmethod
+    def runs_stamp():
+        try:
+            return runlog.path().stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def new_day(self):
+        """昨天, 前天 and 近7天 are those of the new day; dates that were typed stay. Not during a download."""
+        today = dt.date.today()
+        if today == self.today or self.before_fill or str(self.start_button.cget("state")) == "disabled":
+            return
+        chosen, before = (self.v["date_start"].get().strip(), self.v["date_end"].get().strip()), self.today
+        self.today = today
+        for back, span in self.date_buttons.values():
+            if chosen == self.quick_range(back, span, before):
+                self.quick_dates(back, span)
+        self.mark_dates()
+        if not self.monitor.busy:
+            self.monitor.show_farm()
+        self.stats.refresh()
+        self.alerts.refresh()
+
+    @staticmethod
+    def quick_range(back: int, span: int, today: dt.date) -> tuple[str, str]:
+        end = today - dt.timedelta(days=back)
+        return (end - dt.timedelta(days=span - 1)).isoformat(), end.isoformat()
 
     # ------------------------------------------------------------------ light and dark
     def toggle_look(self):
@@ -655,6 +842,8 @@ class StationApp(sdd_gui.App):
         if theme.is_dark() != (look == "dark"):
             theme.switch(self.root, look)
             self.nav.show()
+            for i, (text, _) in list(self.nav.badges.items()):
+                self.nav.badge(i, text)
             self.stats.cells.draw()
         self.look_link.configure(text="浅色模式" if theme.is_dark() else "深色模式")
 
@@ -728,9 +917,13 @@ class StationApp(sdd_gui.App):
         ttk.Label(form, text="日期").grid(row=3, column=0, sticky="w", pady=(6, 0))
         dates = ttk.Frame(form)
         dates.grid(row=3, column=1, columnspan=2, sticky="ew", pady=(6, 0))
-        ttk.Entry(dates, textvariable=v["date_start"], width=12).pack(side="left")
-        ttk.Label(dates, text="至").pack(side="left", padx=8)
-        ttk.Entry(dates, textvariable=v["date_end"], width=12).pack(side="left", padx=(0, 6))
+        self.date_fields = {}
+        for i, name in enumerate(("date_start", "date_end")):
+            if i:
+                ttk.Label(dates, text="至").pack(side="left", padx=8)
+            field = self.date_fields[name] = date_field(dates, v[name], marks=self.missing_days, latest=yesterday,
+                                                        on_pick=lambda name=name: self.keep_order(name))
+            field.pack(side="left", padx=(0, 6 * i))
         self.date_buttons = {}
         for text, back, span in (("昨天", 1, 1), ("前天", 2, 1), ("近7天", 1, 7)):
             button = ttk.Button(dates, text=text, command=lambda b=back, s=span: self.quick_dates(b, s))
@@ -771,7 +964,7 @@ class StationApp(sdd_gui.App):
         ttk.Label(head, text="下载进度", style="Section.TLabel").pack(side="left")
         ttk.Label(head, textvariable=v["status"], style="Strong.TLabel").pack(side="left", padx=(12, 0))
         self.stats_link(head, runstats.DOWNLOAD)
-        self.table = ProgressTable(page)
+        self.table = ProgressTable(page, self.site_folder, sdd_gui.open_path)
         self.table.outer.pack(fill="both", expand=True)
 
     def stats_link(self, head, kind: str):
@@ -870,9 +1063,15 @@ class StationApp(sdd_gui.App):
         box = section("定时任务", 2, 1)
         ttk.Label(box, textvariable=self.task_count).pack(anchor="w")
         row = ttk.Frame(box)
-        row.pack(anchor="w", pady=(8, 0))
+        row.pack(anchor="w", pady=(4, 0))
         ttk.Button(row, text="定时下载任务…", command=self.manage_schedules).pack(side="left")
         ttk.Button(row, text="定时删除任务…", command=lambda: self.alerts.manage_tasks()).pack(side="left", padx=8)
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(4, 0))
+        self.notify = self.tk.BooleanVar(value=bool(self.station["notify"]))
+        ttk.Checkbutton(row, text="下载失败或有严重警报时，在屏幕右下角通知", variable=self.notify,
+                        command=self.save_station).pack(side="left")
+        ttk.Button(row, text="试一下", style="Small.TButton", command=self.try_notify).pack(side="left", padx=8)
 
         box = ttk.Frame(page)
         box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 0))
@@ -881,6 +1080,23 @@ class StationApp(sdd_gui.App):
         ttk.Button(box, text="备用网址（GitHub）", command=guide.open_backup).pack(side="right", padx=8)
         ttk.Button(box, text="使用说明", command=guide.open_guide).pack(side="right")
         self.fill_sites()
+
+    def try_notify(self):
+        """试一下: a message as the scheduled tasks show it."""
+        from tkinter import messagebox
+
+        answer: list[str] = []
+        thread = threading.Thread(target=lambda: answer.append(notify.show(
+            "tidyppt-station 通知测试", ["定时下载重试后仍然失败，或监控发现严重警报时，会这样通知。"])), daemon=True)
+        thread.start()
+
+        def wait():
+            if thread.is_alive():
+                self.root.after(100, wait)
+            elif answer and answer[0]:
+                messagebox.showwarning("没有显示通知", answer[0], parent=self.root)
+
+        wait()
 
     def on_tab(self):
         """系统关注 shows the site chosen on 数据下载; 数据监控 that site's farm."""
@@ -909,11 +1125,20 @@ class StationApp(sdd_gui.App):
                                       style="StripOk.TLabel" if hidden else "StripMuted.TLabel")
         self.folder_text.set(short_path(self.site_folder(site)) or "还没有选数据文件夹")
 
+    def missing_days(self) -> tuple[set[str], str]:
+        """For the calendar: the days of this site whose data are not complete."""
+        return self.stats.missing_days.get(self.v["profile"].get().strip(), set()), "红色：还有数据没下载到"
+
+    def keep_order(self, name: str):
+        """A first day after the last one, or the other way round, makes it one day."""
+        first, last = self.v["date_start"].get().strip(), self.v["date_end"].get().strip()
+        if first > last:
+            self.v["date_end" if name == "date_start" else "date_start"].set(self.v[name].get())
+
     def mark_dates(self):
         chosen = self.v["date_start"].get().strip(), self.v["date_end"].get().strip()
         for button, (back, span) in self.date_buttons.items():
-            end = dt.date.today() - dt.timedelta(days=back)
-            on = chosen == ((end - dt.timedelta(days=span - 1)).isoformat(), end.isoformat())
+            on = chosen == self.quick_range(back, span, dt.date.today())
             button.configure(style="SmallOn.TButton" if on else "Small.TButton")
 
     def refresh_groups(self):
@@ -1061,6 +1286,7 @@ class StationApp(sdd_gui.App):
 
     def save_station(self):
         self.station["monitor_after_download"] = bool(self.auto_monitor.get())
+        self.station["notify"] = bool(self.notify.get())
         settings.save(self.station)
         runlog.note_plan(self.config, self.station)
 
@@ -1169,8 +1395,10 @@ class StationApp(sdd_gui.App):
         return job, total
 
     downloading_site = ""
+    downloading_last = "9999"       # the last day of the download
 
     def start(self):
+        self.downloading_last = self.v["date_end"].get().strip()
         self.downloading_site = self.v["profile"].get().strip()
         super().start()
 
@@ -1258,7 +1486,7 @@ class StationApp(sdd_gui.App):
                 on_done()
 
         self.tabs.select(DOWNLOAD)
-        self.table.start([])
+        self.table.start([], (self.config.schedule(name) or {}).get("profile", ""))
         super().follow_task(name, log, done, timeout_s)
 
     def open_window_log(self, name: str, missing: str):
@@ -1285,7 +1513,8 @@ class StationApp(sdd_gui.App):
         """A download in the window is done. With 全场下载完自动监控 the farm is monitored
         once all its sites are downloaded today. Returns what the farm still waits for,
         [] when the monitor started, None when there is no monitor this time."""
-        settings.mark_downloaded(site)
+        if settings.covers_yesterday(self.downloading_last):
+            settings.mark_downloaded(site)
         farm = self.site_farm(site)
         if self.monitor.farm.get() == farm and not self.monitor.busy:
             self.monitor.show_farm(farm)
@@ -1316,7 +1545,7 @@ class StationApp(sdd_gui.App):
             if kind == "log":
                 self.append(payload)
             elif kind == "plan":
-                self.table.start(payload)
+                self.table.start(payload, self.downloading_site)
             elif kind == "done":
                 self.table.finish()
                 self.show_now()
@@ -1326,15 +1555,17 @@ class StationApp(sdd_gui.App):
                 downloaded = title != "下载未完成" and not self.stop_event.is_set()
                 self.stats.refresh()
                 if self.fill_jobs and not self.stop_event.is_set():
-                    if downloaded:
+                    if downloaded and settings.covers_yesterday(self.downloading_last):
                         settings.mark_downloaded(self.downloading_site)
                     if self.next_fill():
                         continue
                 self.end_fill()
-                waiting = self.after_download(self.downloading_site) if downloaded else None
-                if waiting is None:
-                    (messagebox.showinfo if ok else messagebox.showwarning)(title, body, parent=self.root)
-                elif not ok:
+                if ok:      # no box to click away: the table and this line say it
+                    stopped = self.stop_event.is_set()
+                    self.set_status(f"{'已停止' if stopped else '✓ 下载完成'}：{body.partition('。')[0]}")
+                if downloaded:
+                    self.after_download(self.downloading_site)
+                if not ok:
                     messagebox.showwarning(title, body, parent=self.root)
         self.root.after(150, self.pump)
 
@@ -1519,12 +1750,53 @@ def set_icon(root) -> bool:
     return True
 
 
+def place_window(root, saved: dict) -> None:
+    """As large and where it was last time; in the middle of nowhere (a screen that is gone) it is not."""
+    height = min(760, int(root.winfo_screenheight() / scale.S) - 90)        # above the taskbar of a small screen
+    try:
+        width, height = max(960, int(saved["size"][0])), max(640, int(saved["size"][1]))
+        x, y = (int(n) for n in saved["at"])
+    except (KeyError, TypeError, ValueError, IndexError):
+        root.geometry(f"1080x{height}")
+        return
+    root.geometry(f"{width}x{height}" + (f"+{x}+{y}" if on_a_screen(root, x + scale.px(60), y + scale.px(10)) else ""))
+    if saved.get("zoomed") and os.name == "nt":
+        root.state("zoomed")
+
+
+def on_a_screen(root, x: int, y: int) -> bool:
+    if os.name != "nt":
+        return 0 <= x < root.winfo_screenwidth() and 0 <= y < root.winfo_screenheight()
+    import ctypes
+    from ctypes import wintypes
+
+    find = ctypes.windll.user32.MonitorFromPoint
+    find.argtypes, find.restype = (wintypes.POINT, wintypes.DWORD), ctypes.c_void_p
+    return bool(find(wintypes.POINT(x, y), 0))
+
+
+def close_window(root, station: dict) -> None:
+    """Remember the size (at 100 %) and the place."""
+    try:
+        zoomed = root.state() == "zoomed"
+        window = dict(station.get("window") or {}, zoomed=zoomed)
+        if not zoomed and root.state() == "normal":
+            window.update(size=[round(root.winfo_width() / scale.S), round(root.winfo_height() / scale.S)],
+                          at=[root.winfo_x(), root.winfo_y()])
+        station["window"] = window
+        settings.save(station)
+    finally:
+        root.destroy()
+
+
 def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False) -> None:
     """Open the window. autoclose_ms closes it again (self-test of the exe); hidden: never shown."""
     import tkinter as tk
 
     settings.use_own_folder()
+    scale.aware()
     root = tk.Tk()
+    scale.install(root)
     if hidden:
         root.withdraw()
     root.title(f"tidyppt-station {__version__} - {TITLE}")
@@ -1533,9 +1805,10 @@ def run_gui(autoclose_ms: int | None = None, on_ready=None, hidden: bool = False
     theme.use(look if look in theme.LOOKS else theme.system_look())
     StationApp.base_font, StationApp.mono_font = theme.apply(root)
     root.bind("<Map>", lambda e: theme.title_bar(root) if e.widget is root else None)
-    root.geometry(f"1080x{min(760, root.winfo_screenheight() - 90)}")   # above the taskbar of a small screen
     root.minsize(960, 640)
+    place_window(root, settings.load()["window"])
     app = StationApp(root, Config.load())
+    root.protocol("WM_DELETE_WINDOW", lambda: close_window(root, app.station))
     _schedule_folder(app)
     if on_ready:
         on_ready(app)

@@ -14,6 +14,7 @@ from .runstats import DOWNLOAD, MONITOR, NAMES, STATES
 COLORS = {"ok": "day_ok", "late": "day_late", "fail": "day_fail", "off": "day_off", None: "day_none"}     # in theme.C
 RANGES = ((7, "近7天"), (30, "近30天"), (90, "近90天"))
 ALL = "全部批次"
+STATS = 3               # this page in the bar at the top
 TABLES = {
     "失败和没运行": (("日期", 90), ("项目", 75), ("批次", 70), ("测定站", 95), ("数据日期", 105), ("原因", 300), ("现在", 185)),
     "每日汇总": (("日期", 90), ("数据下载", 80), ("有数据", 60), ("无数据", 60), ("失败", 50), ("数据监控", 80), ("警报", 50),
@@ -203,7 +204,9 @@ class StatsPage:
 
         self.tabs = ttk.Notebook(page)
         self.tabs.pack(fill="both", expand=True, pady=(6, 0))
-        self.trees = {}
+        self.trees, self.sorters = {}, []
+        self.missing_days: dict[str, set[str]] = {}      # site -> the data days that are not complete
+        self.missing_farms: dict[str, int] = {}          # farm -> how many stations wait for data
         for title, columns in TABLES.items():
             frame = ttk.Frame(self.tabs)
             self.tabs.add(frame, text=title)
@@ -219,6 +222,7 @@ class StatsPage:
             tree.tag_configure("fail", foreground=theme.C["bad"], background=theme.C["bad_bg"])
             tree.tag_configure("off", foreground=theme.C["muted"], background=theme.C["off_bg"])
             tree.bind("<<TreeviewSelect>>", lambda e: self.selected())
+            self.sorters.append(theme.Sorter(tree))
         self.rows: dict[str, runstats.Row] = {}
         self.mark_days()
         app.root.after(150, self.poll)
@@ -257,27 +261,34 @@ class StatsPage:
         others = {DOWNLOAD: app.site_farm(), MONITOR: monitor.farm.get() if monitor else ""}
         self.asked += 1
         threading.Thread(target=self.count, daemon=True, args=(
-            self.asked, app.data_root(), farm, batch, self.days, others, dict(app.station))).start()
+            self.asked, app.data_root(), farm, batch, self.days, others, dict(app.station), app.farm_names())).start()
 
-    def count(self, asked: int, root: str, farm: str, batch: str, days: int, others: dict, station: dict):
+    def count(self, asked: int, root: str, farm: str, batch: str, days: int, others: dict, station: dict,
+              farms: list[str]):
         try:
             records, config = runlog.read(), self.app.config
             result = runstats.compute(root, farm, config, station, records, days, batch) if farm else None
-            texts, done = {}, {}
-            for kind, name in others.items():
-                if name and name not in done:
-                    done[name] = (result if (name, "", 30) == (farm, batch, days) else
-                                  runstats.compute(root, name, config, station, records))
-                texts[kind] = runstats.summary(done[name], kind) if name else ""
-            self.answers.put((asked, result, texts))
+            done = {name: result if (name, "", 30) == (farm, batch, days) else
+                    runstats.compute(root, name, config, station, records)
+                    for name in dict.fromkeys([*farms, *filter(None, others.values())])}
+            texts = {kind: runstats.summary(done[name], kind) if name else "" for kind, name in others.items()}
+            missing: dict[str, set] = {}
+            for one in done.values():
+                for row in one.rows:
+                    for site, _, day in row.missing:
+                        missing.setdefault(site, set()).add(day)
+            self.answers.put((asked, result, texts, missing, {name: len(one.missing()) for name, one in done.items()}))
         except Exception as error:  # noqa: BLE001 - say so on the page instead of showing old numbers
-            self.answers.put((asked, error, {}))
+            self.answers.put((asked, error, {}, {}, {}))
 
     def poll(self):
         try:
             while True:
-                asked, result, texts = self.answers.get_nowait()
+                asked, result, texts, days, farms = self.answers.get_nowait()
                 if asked == self.asked:
+                    self.missing_days, self.missing_farms = days, farms
+                    stations = sum(farms.values())
+                    self.app.nav.badge(STATS, "99+" if stations > 99 else str(stations) if stations else "")
                     self.show(result, texts)
         except queue.Empty:
             pass
@@ -322,6 +333,8 @@ class StatsPage:
                     NAMES[day.monitor], blank(day.alerts), day.note))
         for b in result.batches:
             batches.insert("", "end", values=(b.name, b.sites, *(f"{b.count[s]} 天" for s in STATES), b.last_failure, b.worst))
+        for sorter in self.sorters:
+            sorter.again()
         self.draw_head()
         states = {s for d in result.days for s in (d.download, d.monitor)}
         self.note.set("已补上 = 当天失败或没运行，后来补齐了。“无数据”不算失败。" + ("空白 = 没有记录。" if None in states else ""))
@@ -340,7 +353,9 @@ class StatsPage:
                 each = [f"{station}（{runstats.join(map(runstats.short, days), 3)}）" for station, days in missing.items()]
                 self.head_text.set(f"还有 {len(missing)} 台测定站的数据没补上：{runstats.join(each, 3)}")
             elif any(self.result.count(DOWNLOAD).values()):
-                self.head_text.set("数据都齐了")
+                others = [f"场“{farm}”还有 {n} 台测定站没补上" for farm, n in self.missing_farms.items()
+                          if n and farm != self.result.farm]
+                self.head_text.set("　".join(["数据都齐了", *others]))
             else:
                 self.head_text.set("还没有运行记录")
         self.head_label.configure(foreground=theme.C["bad"] if missing and not self.day else theme.C["accent"])

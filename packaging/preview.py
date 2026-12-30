@@ -1,5 +1,5 @@
 """The pictures of the window in docs/img, with sample data and a real monitor run
-(Linux: for m in alerts clear download monitor stats settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+(Linux: for m in alerts clear download calendar monitor stats settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
 import datetime as dt, os, shutil, subprocess, sys, webbrowser
 DARK = "dark" in sys.argv[2:]     # python packaging/preview.py stats dark -> stats-dark.png
 from pathlib import Path
@@ -41,12 +41,28 @@ settings.save({**settings.load(), "look": "dark" if DARK else "light", "farms": 
                "batch_starts": {name: day.isoformat() for name, day in STARTS.items()}})
 from tidypptsdm.datasets import write_example
 write_example(data / "一场" / "原始数据" / "NonEmptyCSVs" / "101", "nedap")
-OUT = Path("docs/img")
+if mode == "monitor":        # some trouble on the last day, so that there are alerts
+    file = data / "一场" / "原始数据" / "NonEmptyCSVs" / "101" / "nedap_example.csv"
+    lines = file.read_text(encoding="utf-8").splitlines()
+    head, rows = lines[0], [line.split(",") for line in lines[1:]]
+    last = sorted({r[4][:10] for r in rows})[-2]     # the last day of the example is not complete
+    first, *_, other = sorted({r[3] for r in rows})
+    today = [r for r in rows if r[4].startswith(last) and r[3] == first]
+    absent, hungry = sorted({r[2] for r in today if r[2]})[:2]
+    unread = today[3::9]
+    for r in today:
+        if r[2] == hungry:
+            r[8] = str(int(r[8]) // 12)
+        if r in unread:
+            r[0] = r[2] = ""
+    rows = [r for r in rows if not (r in today and r[2] == absent) and not (r[3] == other and f"{last} 09" < r[4] < f"{last} 24")]
+    file.write_text("\n".join([head, *(",".join(r) for r in rows)]) + "\n", encoding="utf-8")
+OUT = Path(os.environ.get("PREVIEW_OUT", "docs/img"))
 NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts", "clear": "alerts-clear"}
 
 
 def shot(app, window):
-    if mode in ("download", "settings"):
+    if mode in ("download", "settings", "calendar"):
         app.v["download_path"].set("D:/测定站数据")
     elif mode == "monitor":     # the folder of a user, not of this computer
         app.monitor.out_text.set("D:/测定站数据/一场/监控结果")
@@ -55,7 +71,8 @@ def shot(app, window):
         log.configure(state="normal")
         while at := log.search(str(HOME), "1.0"):
             log.delete(at, f"{at} + {len(str(HOME))}c"); log.insert(at, "D:")
-    window.lift(); app.root.update()
+        app.monitor.log_bar.newest()
+    window.lift() if mode != "calendar" else None; app.root.update()
     x, y, w, h = window.winfo_rootx(), window.winfo_rooty(), window.winfo_width(), window.winfo_height()
     subprocess.run(["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "+repage", str(OUT / f"{NAMES.get(mode, mode)}{'-dark' if DARK else ''}.png")], check=True)
     app.root.destroy()
@@ -121,11 +138,11 @@ def ready(app):
     r = app.root
     app.v["password"].set("password"); app.remember.set(True)
     if mode == "alerts":
-        app.tabs.select(gui.ALERTS); app.alerts.refresh()
+        app.tabs.select(gui.ALERTS); app.alerts.refresh(wait=True)
         app.alerts.append("完成。系统关注 1 条，新记录 1 条，已删除 1 条，未删除 0 条。")
         r.after(800, shot, app, r)
     elif mode == "clear":
-        app.tabs.select(gui.ALERTS); app.alerts.refresh()
+        app.tabs.select(gui.ALERTS); app.alerts.refresh(wait=True)
         r.after(900, shot, app, app.alerts.clear_records().win)
     elif mode == "settings":
         app.tabs.select(gui.SETTINGS); r.after(800, shot, app, r)
@@ -137,8 +154,20 @@ def ready(app):
         app.tabs.select(gui.MONITOR); r.update(); app.monitor.run()
 
         def wait():
-            r.after(300, wait) if app.monitor.busy else shot(app, r)
+            if app.monitor.busy:
+                r.after(300, wait)
+                return
+            tree = app.monitor.results.tree
+            tree.selection_set(tree.get_children()[1]); r.update()
+            shot(app, r)
         r.after(500, wait)
+    elif mode == "calendar":
+        app.tabs.select(gui.DOWNLOAD)
+
+        def pick():
+            app.date_fields["date_start"].button.invoke()
+            r.after(500, shot, app, r)
+        r.after(1500, pick)
     elif mode == "download":
         app.tabs.select(gui.DOWNLOAD)
         stations = ["101", "102", "103", "205", "206", "207"]
@@ -186,7 +215,7 @@ if mode == "clear":
     gui.alertlog.count = lambda site, days=None: (0, 0) if days else (61, 30)
 if mode in ("alerts", "clear"):
     alert_history()
-if mode in ("stats", "download"):
+if mode in ("stats", "download", "calendar"):
     run_history()
 gui.update.app_root = lambda: HOME     # 检查更新 is only in the exe
 gui.run_gui(on_ready=ready)

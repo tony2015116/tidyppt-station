@@ -44,6 +44,34 @@ def _goes(row: dict, column: str, site: str, days: int | None) -> bool:
     return False
 
 
+SHOWN = 2000        # the rows of 全部记录; all of them are in the file
+
+
+def stamp() -> tuple:
+    """Changes when there is something new to read."""
+    out = [dt.date.today()]
+    for path, _ in _files():
+        for file in (path, alerts.waiting_path(path)):
+            try:
+                out.append((file.stat().st_mtime_ns, file.stat().st_size))
+            except OSError:
+                out.append(None)
+    return tuple(out)
+
+
+def statistics(site: str, sites: list[str]) -> dict:
+    """All that 历史统计 shows of a site, and which of the other sites have 反复报警. It takes a
+    second when there are tens of thousands of alerts, so the window calls it in the background."""
+    rows, runs = alerts.read_history(), alerts.read_runs()
+    today = [r for r in runs if r.get("站点") == site
+             and r.get("开始时间", "").startswith(dt.date.today().isoformat())]
+    mine = sorted((r for r in rows if r.get("站点") == site), key=lambda r: r.get("日期", ""), reverse=True)
+    return {"site": site, "checks": len(today), "deleted": sum(int(r.get("删除") or 0) for r in today),
+            **alerts.statistics(rows, site), "repeated": alerts.repeated_alerts(rows, site),
+            "others": [name for name in sites if name != site and alerts.repeated_alerts(rows, name)],
+            "days": alerts.daily_summary(runs, rows, site), "recent": mine[:SHOWN]}
+
+
 def count(site: str, days: int | None = None) -> tuple[int, int]:
     """How many alerts and checks clear() would remove, with the rows that wait while a file is open in Excel."""
     return tuple(sum(_goes(row, column, site, days) for row in alerts._read_rows(path)) for path, column in _files())
