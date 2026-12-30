@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 from . import runlog, settings
+from .scale import px
 
 FARM_ARG = "--farm-task"
 
@@ -179,21 +180,25 @@ def run(argv: list[str], tried: int = 0) -> int:
                 log(failure)
             log(f"站点“{name}”下载完：有数据 {ok} 个，无数据 {empty} 个，失败 {len(failures)} 个。")
             done_sites.append(name)
-            settings.mark_downloaded(name)
-        if done_sites:
+            if settings.covers_yesterday(end):
+                settings.mark_downloaded(name)
+        if done_sites and settings.covers_yesterday(end):
             settings.mark_downloaded(done_sites[0], args.task)
         # follow_task in the window ends at the line that starts with 完成。
         log(f"完成。{len(done_sites)}/{len(sites)} 个站点，有数据 {totals['ok']} 个，"
             f"无数据 {totals['empty']} 个，失败 {totals['fail']} 个。")
-    from .cli import _monitor, _retry, needs_monitor
+    from .cli import _monitor, _retry, needs_monitor, notify_failure
 
     code = 2 if not done_sites else 1 if totals["fail"] else 0
     again = _retry(log_name, argv, tried) if code and log_name == args.task else ""
     ended = (record.end(lines, retry=again) if record else None) or {}
+    if code and log_name == args.task and not again:
+        notify_failure(args.task, ended, tried)
     if (not done_sites or args.no_monitor or not s["monitor_after_download"]
             or (tried and not needs_monitor(farm, ended))):
         return code
-    result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True, how="自动")
+    result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True, how="自动",
+                      got=done_sites)
     return code or result
 
 
@@ -231,7 +236,7 @@ class SiteRows:
 
     def __init__(self, app, parent, height: int = 340):
         """height: of the rows; more of them scroll."""
-        self.app, self.height = app, height
+        self.app, self.height = app, px(height)
         self.sites: list[dict] = []          # {"profile", "rows": [{"batch", "var", "was", "auto"}]}
         tk, ttk = app.tk, app.ttk
         self.frame = ttk.Frame(parent)

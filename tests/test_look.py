@@ -187,10 +187,12 @@ def test_clear_in_the_window(appdata):
 
     def ready(app):
         app.root.update()
+        app.alerts.refresh(wait=True)
         out["rows"] = len(app.alerts.day_tree.get_children())
         dialog = app.alerts.clear_records()
         dialog.which.set("old")
         dialog.clear()
+        app.alerts.refresh(wait=True)
         out["left"] = len(app.alerts.day_tree.get_children())
         dialog = app.alerts.clear_records()
         dialog.which.set("old")

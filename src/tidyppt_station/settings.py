@@ -36,7 +36,7 @@ MODULE = "tidyppt_station"
 RAW, RESULTS = "原始数据", "监控结果"
 CATCH_UP_DAYS = 30        # a daily download also fetches what is missing in the days before (tidypptsdd: 7)
 DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True,
-            "batch_starts": {}, "look": "system"}
+            "batch_starts": {}, "look": "system", "notify": True, "window": {}}
 
 
 def folder() -> Path:
@@ -62,6 +62,7 @@ def use_own_folder() -> None:
     global _done
     if _done:
         return
+    from tidypptsdd import cli as sdd_cli
     from tidypptsdd import downloader, schedule
     from tidypptsdm import gui as sdm_gui
 
@@ -69,6 +70,7 @@ def use_own_folder() -> None:
     downloader.APP_NAME = APP_NAME            # config.json, logs, 系统关注历史.csv
     schedule.TASK_FOLDER = APP_NAME           # \tidyppt-station in the Task Scheduler
     schedule.exe_command = _exe_command
+    sdd_cli.CATCH_UP_DAYS = CATCH_UP_DAYS     # what 所有定时任务 says about a paused task
     old_monitor = Path(sdm_gui.SETTINGS_FILE)
     sdm_gui.SETTINGS_FILE = folder() / "monitor.json"
     _done = True
@@ -237,6 +239,13 @@ def mark_downloaded(site: str, task: str | None = None, day=None) -> None:
                 pass
 
 
+def covers_yesterday(last: str) -> bool:
+    """A download up to this day got the newest data; one of old days only is not "today's download"."""
+    import datetime as dt
+
+    return str(last).strip() >= (dt.date.today() - dt.timedelta(days=1)).isoformat()
+
+
 def downloaded_today(kind: str, name: str, day=None) -> bool:
     import datetime as dt
 
@@ -263,17 +272,18 @@ def paused_sites(schedules: list[dict]) -> set[str]:
 
 
 def still_waiting(farm: str, sites: list[str], schedules: list[dict], s: dict,
-                  task: str | None = None, day=None) -> list[str]:
+                  task: str | None = None, day=None, got=()) -> list[str]:
     """What the farm still waits for today before it is monitored ([] = monitor now).
     With `task`, a scheduled download just finished: the other tasks of the farm;
-    without, a download in the window: the other sites of the farm."""
+    without, a download in the window: the other sites of the farm. `got`: the sites that were
+    just downloaded, also when that was for old days, which mark_downloaded() does not record."""
     if task:
         return [f"定时任务“{t}”" for t in farm_tasks(farm, schedules, s)
-                if not downloaded_today("task", t, day)]
+                if t != task and not downloaded_today("task", t, day)]
     here, paused = sites_of(farm, sites, s), paused_sites(schedules)
     if not paused.issuperset(here):   # a farm that is paused as a whole is downloaded by hand: wait for all of it
         here = [site for site in here if site not in paused]
-    return [f"站点“{site}”" for site in here if not downloaded_today("site", site, day)]
+    return [f"站点“{site}”" for site in here if site not in got and not downloaded_today("site", site, day)]
 
 
 def waiting_text(farm: str, waiting: list[str]) -> str:

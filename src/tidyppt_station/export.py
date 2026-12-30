@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import batches, settings
+from .datepick import date_field
+from .scale import px
 
 OTHER = "不在批次里的测定站"
 
@@ -74,15 +76,15 @@ class ExportDialog:
             ttk.Label(row, text=hint, style="Muted.TLabel").pack(side="left", padx=(8, 0))
 
         days = ttk.Frame(body)
-        ttk.Entry(days, textvariable=self.start, width=12).pack(side="left")
+        date_field(days, self.start, empty="留空").pack(side="left")
         ttk.Label(days, text="到").pack(side="left", padx=8)
-        ttk.Entry(days, textvariable=self.end, width=12).pack(side="left")
+        date_field(days, self.end, empty="留空").pack(side="left")
         ttk.Label(days, text="留空 = 从开始测定到最后一个完整的一天", style="Muted.TLabel").pack(side="left", padx=(10, 0))
         field(1, "日期", days)
 
         area = table = ttk.Frame(body)
         if len(self.chosen) > self.SHOWN:
-            canvas = tk.Canvas(area, height=self.SHOWN * 25, highlightthickness=0,
+            canvas = tk.Canvas(area, height=px(self.SHOWN * 25), highlightthickness=0,
                                background=ttk.Style().lookup("TFrame", "background"))
             bar = ttk.Scrollbar(area, command=canvas.yview)
             canvas.configure(yscrollcommand=bar.set)
