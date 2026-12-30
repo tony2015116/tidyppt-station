@@ -360,7 +360,7 @@ class SiteRows:
 
         ttk, f, groups = self.app.ttk, self.table, self.app.config.groups
         ttk.Entry(f, textvariable=row["batch"], width=14).grid(row=r, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
-        ttk.Combobox(f, textvariable=row["var"], values=list(groups)).grid(
+        ttk.Combobox(f, textvariable=row["var"], values=self.app.groups_of(site["profile"])).grid(
             row=r, column=2, sticky="ew", padx=(8, 0), pady=(6, 0))
         if len(site["rows"]) > 1:
             ttk.Button(f, text="去掉", style="Small.TButton", command=lambda: self.remove(site, row)).grid(
@@ -523,9 +523,14 @@ def schedule_dialog_class():
                              if w.winfo_class() == "TLabelframe")
             self.site_rows = SiteRows(app, self.edit, height=262)
             self.hidden: list = []
+            self.v["profile"].trace_add("write", lambda *_: self.offer_groups())
+
+        def offer_groups(self):
+            self.locations_box.configure(values=self.app.groups_of(self.v["profile"].get().strip()))
 
         def fill(self, status):
             super().fill(status)
+            self.offer_groups()
             for entry in self.config.schedules:
                 if is_farm_task(entry) and self.tree.exists(entry["name"]):
                     self.tree.set(entry["name"], "profile", f"全场：{entry.get('farm', '')}")

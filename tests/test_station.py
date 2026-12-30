@@ -176,6 +176,7 @@ def test_window_tabs_and_folders(appdata):
         app.v["username"].set("b")
         app.farm.set("一场")
         out["saved"] = app.save_profile(quiet=True)
+        app.v["locations"].set("101")
         job, _ = app.checked_job()
         out["path"] = job.download_path
         out["layout"] = app.layout_text.get()
@@ -527,6 +528,7 @@ def test_window_farm_task(appdata, monkeypatch):
 
     def ready(app):
         out["farm_text"] = app.scope_farm.get()
+        app.v["locations"].set("101")
         app.schedule_scope.set("farm")
         dialog = app.make_schedule()
         out["rows"] = dialog.rows.get()
@@ -615,6 +617,7 @@ def test_progress_table_follows_the_log(appdata, monkeypatch):
         for name in ("date_start", "date_end"):
             app.v[name].set("2026-12-27")
         app.v["password"].set("pw")
+        app.v["locations"].set("101-104")
         job, _ = app.checked_job()
         app.worker(job)
         while not app.messages.empty():
@@ -662,6 +665,7 @@ def test_sites_and_groups_in_the_window(appdata):
         out["typed"] = app.v["profile"].get()
         out["saved"] = app.save_profile()
         out["sites"] = [app.site_tree.set(i, "站点") for i in app.site_tree.get_children()]
+        app.v["locations"].set("205")
         for step in ("on", "off"):
             app.toggle_group("b1")
             out[step] = app.v["locations"].get()

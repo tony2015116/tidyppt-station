@@ -403,7 +403,8 @@ def test_failed_run_is_tried_again(farm, monkeypatch):
 # ---------------------------------------------------------------- the page
 
 @pytest.mark.skipif(not has_display(), reason="no display")
-def test_stats_page(farm, monkeypatch, tmp_path):
+@pytest.mark.parametrize("typed", ["", "999"])
+def test_stats_page(farm, monkeypatch, tmp_path, typed):
     from tkinter import filedialog
 
     from tidypptsdd import gui as sdd_gui
@@ -476,8 +477,8 @@ def test_stats_page(farm, monkeypatch, tmp_path):
         fails.selection_set(fails.get_children())
         app.root.update()
         out["after"] = str(page.fill_button.cget("state"))
-        app.v["locations"].set("999")
-        page.fill()
+        app.v["locations"].set(typed)
+        page.fill_button.invoke()
         wait(app, lambda: len(jobs) == 2 and app.before_fill is None)
         out["typed"] = (app.v["profile"].get(), app.v["locations"].get())
 
@@ -489,7 +490,7 @@ def test_stats_page(farm, monkeypatch, tmp_path):
     assert out["cells"] > 60 and out["one_day"] == (0, 1)
     assert (out["before"], out["after"]) == ("disabled", "normal")
     assert sorted(jobs) == [("http://a", "102", data, data), ("http://b", "301", data, data)]
-    assert out["typed"] == ("一场", "999")
+    assert out["typed"] == ("一场", typed)
     assert "batch1,102" in (tmp_path / "x.csv").read_text(encoding="utf-8-sig")
     assert [r["how"] for r in runlog.read() if r["kind"] == "download" and not r["task"]] == ["手动", "手动"]
 
@@ -633,8 +634,10 @@ def test_data_page(farm, monkeypatch, tmp_path):
         page.show_all()
         app.look.set("dark")
         app.set_look()
-        page.fill()
+        assert app.v["locations"].get() == ""       # nothing is typed: 补下 has its own stations
+        page.fill_button.invoke()
         wait(lambda: len(jobs) == 2 and app.before_fill is None)
+        assert app.v["locations"].get() == ""
         out["again"] = app.again.get()
         page.set_mode("run")
         out["log_button"] = bool(page.log_button.winfo_manager())

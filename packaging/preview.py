@@ -144,6 +144,7 @@ def run_history():
 def ready(app):
     r = app.root
     app.v["password"].set("password"); app.remember.set(True)
+    app.v["locations"].set("batch1")
     if mode == "alerts":
         app.tabs.select(gui.ALERTS); app.alerts.refresh(wait=True)
         app.alerts.append("完成。系统关注 1 条，新记录 1 条，已删除 1 条，未删除 0 条。")
