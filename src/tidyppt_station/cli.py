@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 from ._version import __version__
-from . import notify, results, retry, runlog, settings
+from . import fill, notify, results, retry, runlog, settings
 
 
 def _monitor(farm: str | None, site: str | None, config_file: str | None, log_name: str | None,
@@ -112,7 +113,8 @@ def _run_site(argv: list[str], tried: int = 0) -> int:
         argv, monitor = [a for a in argv if a != "--no-monitor"], False
     if "--monitor" in argv:
         argv, monitor = [a for a in argv if a != "--monitor"], True
-    if "--catch-up" not in argv and "--start" not in argv:
+    daily = "--catch-up" not in argv and "--start" not in argv
+    if daily:
         argv = [*argv, "--catch-up", str(settings.CATCH_UP_DAYS)]
     args = sdd_cli._parser().parse_args(argv)
     config = Config.load(Path(args.config) if args.config else None)
@@ -123,7 +125,10 @@ def _run_site(argv: list[str], tried: int = 0) -> int:
             argv = [*argv, "--out", folder]      # the last one counts
             args = sdd_cli._parser().parse_args(argv)
     record = _record(args, config, task, tried)
-    code = sdd_cli.main(argv)
+    site = args.profile or config.active_profile
+    more = fill.make(site, config, settings.load(), _day(args)) if daily else None
+    with more.first() if more else nullcontext():
+        code = sdd_cli.main(argv)
     try:
         lines = sdd_cli.log_path(args.log).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -135,12 +140,35 @@ def _run_site(argv: list[str], tried: int = 0) -> int:
     if code not in (0, 1):   # 2: nothing was downloaded (no password, no site, ...)
         return code
     _mark_downloaded(args)
-    site = args.profile or config.active_profile
-    if not monitor or (tried and not needs_monitor(settings.farm_of(site, settings.load()), ended)):
-        return code
-    result = _monitor(None, args.profile, args.config, args.log, append=True, after_download=True,
-                      how="自动" if task else "手动")
+    farm, result = settings.farm_of(site, settings.load()), 0
+    if monitor and not (tried and not needs_monitor(farm, ended)):
+        result = _monitor(None, args.profile, args.config, args.log, append=True, after_download=True,
+                          how="自动" if task else "手动")
+    if more and more.later:
+        job = _job(args, config)
+        handle, log = sdd_cli._open_log(args.log, append=True)
+        with handle:
+            more.rest(job, log, fill.record("重试" if tried else "定时" if task else "手动", task, farm, site, job, again),
+                      fill.until(again))
     return code or result
+
+
+def _day(args) -> str:
+    import datetime as dt
+
+    return (dt.date.today() - dt.timedelta(days=args.days_ago)).isoformat()
+
+
+def _job(args, config):
+    """What tidypptsdd's run downloads with these arguments."""
+    import os
+
+    config.active_profile = args.profile or config.active_profile
+    config.locations = args.locations or config.locations
+    config.download_path = args.out or config.download_path
+    config.browser = args.browser or config.browser
+    config.headless = not args.show_browser
+    return config.job(_day(args), _day(args), password=os.environ.get("NEDAP_PASSWORD") or None)
 
 
 def needs_monitor(farm: str, ended: dict) -> bool:
@@ -150,13 +178,11 @@ def needs_monitor(farm: str, ended: dict) -> bool:
 
 @runlog.quiet
 def _record(args, config, task: str, tried: int):
-    import datetime as dt
-
     from tidypptsdd.downloader import date_range
 
     site = args.profile or config.active_profile
     s = settings.load()
-    start = args.start or (dt.date.today() - dt.timedelta(days=args.days_ago)).isoformat()
+    start = args.start or _day(args)
     stations = runlog.expand(args.locations or config.locations, config.groups)
     return runlog.Download("重试" if tried else "定时" if task else "手动", task, settings.farm_of(site, s),
                            {site: (args.out or config.download_path, stations)},
