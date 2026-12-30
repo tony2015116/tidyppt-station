@@ -309,6 +309,10 @@ def apply(root) -> tuple[str, str]:
     for name in ("TEntry", "TCombobox"):
         style.configure(name, padding=(9, 5) if name == "TEntry" else (9, 5, 0, 5))
         style.map(name, foreground=[("disabled", C["faint"])])
+    # Tk selects the text of a list after a choice: grey, as if it could not be used. Where
+    # nothing can be typed, the selected text looks like the rest.
+    style.map("TCombobox", selectbackground=[("readonly", page)],
+              selectforeground=[("readonly", "disabled", C["faint"]), ("readonly", text)])
 
     if scale.S != 1 or hasattr(root, "zoomed"):      # what clam draws in pixels of its own
         style.configure("TRadiobutton", indicatorsize=10)

@@ -918,6 +918,7 @@ class StationApp(sdd_gui.App):
     # ------------------------------------------------------------------ layout
     def _build(self):
         tk, ttk = self.tk, self.ttk
+        self.v["locations"].set("")         # chosen anew each time, see fresh_locations()
         self.farm, self.alert_url = tk.StringVar(), tk.StringVar()
         self.layout_text, self.site_text = tk.StringVar(), tk.StringVar()
         self.farm_text, self.account_text, self.folder_text = tk.StringVar(), tk.StringVar(), tk.StringVar()
@@ -943,6 +944,7 @@ class StationApp(sdd_gui.App):
             self.v[name].trace_add("write", lambda *_: self.update_layout())
         for name in ("profile", "locations"):
             self.v[name].trace_add("write", lambda *_: self.update_scope())
+        self.v["locations"].trace_add("write", lambda *_: self.typed_for())
         self.farm.trace_add("write", lambda *_: (self.update_layout(), self.update_scope()))
         self.schedule_scope.trace_add("write", lambda *_: self.scope_name())
         self.refresh_groups()
@@ -975,14 +977,16 @@ class StationApp(sdd_gui.App):
         form.columnconfigure(1, weight=1)
         ttk.Label(form, text="测定站").grid(row=0, column=0, sticky="w", padx=(0, 12))
         ttk.Entry(form, textvariable=v["locations"]).grid(row=0, column=1, sticky="ew")
-        ttk.Label(form, text="如 606, 607、601-610 或分组名", style="Muted.TLabel").grid(row=0, column=2, padx=(10, 0))
+        self.clear_button = ttk.Button(form, text="清除", style="Small.TButton", command=lambda: v["locations"].set(""))
+        self.clear_button.grid(row=0, column=2, padx=(8, 0))
+        ttk.Label(form, text="如 606, 607、601-610 或分组名", style="Muted.TLabel").grid(row=0, column=3, padx=(10, 0))
         self.group_bar = ttk.Frame(form)
-        self.group_bar.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(6, 0))
+        self.group_bar.grid(row=1, column=1, columnspan=3, sticky="ew", pady=(6, 0))
         ttk.Label(form, textvariable=v["stations"], style="Hint.TLabel").grid(
-            row=2, column=1, columnspan=2, sticky="w", pady=(4, 0))
+            row=2, column=1, columnspan=3, sticky="w", pady=(4, 0))
         ttk.Label(form, text="日期").grid(row=3, column=0, sticky="w", pady=(6, 0))
         dates = ttk.Frame(form)
-        dates.grid(row=3, column=1, columnspan=2, sticky="ew", pady=(6, 0))
+        dates.grid(row=3, column=1, columnspan=3, sticky="ew", pady=(6, 0))
         self.date_fields = {}
         for i, name in enumerate(("date_start", "date_end")):
             if i:
@@ -1209,12 +1213,15 @@ class StationApp(sdd_gui.App):
         for child in self.group_bar.winfo_children():
             child.destroy()
         self.group_buttons = {}
-        for name in list(self.config.groups)[:8]:
+        for name in self.groups_of(self.v["profile"].get().strip())[:8]:
             button = self.group_buttons[name] = ttk.Button(self.group_bar, text=name,
                                                            command=lambda n=name: self.toggle_group(n))
             button.pack(side="left", padx=(0, 6))
         ttk.Button(self.group_bar, text="管理分组…", style="Small.TButton", command=self.manage_groups).pack(side="left")
         self.update_stations()
+
+    def groups_of(self, site: str) -> list[str]:
+        return settings.groups_of(site, self.config.groups, self.profile_names(), self.station)
 
     def typed_locations(self) -> list[str]:
         return self.v["locations"].get().replace("，", ",").replace(",", " ").split()
@@ -1229,12 +1236,13 @@ class StationApp(sdd_gui.App):
     def update_stations(self):
         super().update_stations()
         chosen = self.typed_locations()
+        self.clear_button.configure(state="normal" if chosen else "disabled")
         for name, button in self.group_buttons.items():
             button.configure(style="PickOn.TButton" if name in chosen else "Pick.TButton",
                              text=f"✓ {name}" if name in chosen else name)
 
     def manage_groups(self):
-        dialog = super().manage_groups()
+        dialog = GroupDialog(self)
         dialog.win.geometry("680x420")
         dialog.listbox.configure(selectbackground=theme.C["select"], selectforeground=theme.C["text"],
                                  highlightbackground=theme.C["border"], highlightcolor=theme.C["border"])
@@ -1375,9 +1383,37 @@ class StationApp(sdd_gui.App):
                 self.site_text.set("")
                 self.load_profile(name)
 
+    # ------------------------------------------------------------------ 测定站
+    #
+    # The field starts empty, and again for another site: what was typed last may be for other
+    # stations or for another site. 补下 puts its own stations in the field for a while
+    # (before_fill is set) and end_fill() puts back what was there.
+    locations_site = ""         # the site that the text in the field is for; "" for one not saved yet
+
+    def typed_for(self):
+        """The field was changed: it is for the site that is chosen."""
+        if not self.before_fill:
+            site = self.v["profile"].get().strip()
+            self.locations_site = site if self.config.profile(site) else ""
+
+    def fresh_locations(self, site: str):
+        """Empty for another site; the same one, loaded again, keeps what is typed."""
+        if not self.before_fill:
+            if site != self.locations_site:
+                self.v["locations"].set("")
+            self.locations_site = site
+        self.refresh_groups()
+
+    def remember_choices(self):
+        """config.locations is what was downloaded last, for `run` without --locations: an empty field keeps it."""
+        before = self.config.locations
+        super().remember_choices()
+        self.config.locations = self.config.locations or before
+
     def load_profile(self, name: str):
         super().load_profile(name)
         if self.config.profile(name) is not None:
+            self.fresh_locations(name)
             self.farm.set(settings.farm_of(name, self.station))
             self.alert_url.set(self.config.alert_urls.get(name, ""))
         self.fill_sites()
@@ -1386,6 +1422,8 @@ class StationApp(sdd_gui.App):
         for var in (self.v["profile"], self.v["url"], self.v["username"], self.v["password"], self.farm,
                     self.alert_url):
             var.set("")
+        self.v["locations"].set("")
+        self.fresh_locations("")
         self.remember.set(False)
         self.fill_sites()
         self.name_entry.focus_set()
@@ -1412,6 +1450,9 @@ class StationApp(sdd_gui.App):
         else:
             farms[site] = farm
         self.save_station()
+        if not self.locations_site and not self.before_fill:     # typed before this site was saved: for this one
+            self.locations_site = site
+        self.fresh_locations(site)
         self.farm.set(farm)
         self.fill_sites()
         self.site_text.set("" if quiet else f"✓ 已保存站点“{site}”")
@@ -1451,11 +1492,15 @@ class StationApp(sdd_gui.App):
 
     # ------------------------------------------------------------------ download -> monitor
     def checked_job(self, need_dates: bool = True):
+        if not self.v["locations"].get().strip():
+            raise ValueError("请先选测定站：点一下分组按钮，或填测定站编号。")
         job, total = super().checked_job(need_dates)
         site = self.v["profile"].get().strip()
         if not site:
             raise ValueError("请先选择站点，或在“设置”页签新建：数据按站点所属的场存放。")
         job.download_path = self.site_folder(site)
+        if not self.before_fill:
+            self.locations_site = site      # used for it, also when its name was typed just now
         return job, total
 
     downloading_site = ""
@@ -1504,7 +1549,7 @@ class StationApp(sdd_gui.App):
             days.add(day)
         self.fill_came, self.fill_failed = False, 0
         self.before_fill = [self.v[n].get() for n in ("profile", "locations", "date_start", "date_end")]
-        self.again_before = self.again.get()
+        self.again_before, self.locations_before = self.again.get(), self.config.locations
         self.again.set(False)
         self.fill_jobs = [(site, sorted(stations), min(days), max(days)) for (site, _), (stations, days) in jobs.items()]
         self.next_fill()
@@ -1533,8 +1578,11 @@ class StationApp(sdd_gui.App):
             self.load_profile(site)
             for name, value in zip(("locations", "date_start", "date_end"), rest):
                 self.v[name].set(value)
+            self.config.locations = self.locations_before
+            self.save_choices()         # start() saved the site and the stations of 补下
 
     before_fill: list | None = None
+    locations_before = ""
     again_before = False
     fill_came, fill_failed = False, 0       # whether there is data to monitor; the files that did not come
 
@@ -1686,6 +1734,63 @@ class StationApp(sdd_gui.App):
                 if not ok:
                     messagebox.showwarning(title, body, parent=self.root)
         self.root.after(150, self.pump)
+
+
+class GroupDialog(sdd_gui.GroupDialog):
+    """管理分组 with 归属站点: the site for which 数据下载 offers the group."""
+
+    ALL = "所有站点"
+
+    def __init__(self, app: StationApp):
+        self.owner = app.tk.StringVar(app.root, self.ALL)
+        self.saved = False
+        super().__init__(app)
+        right = self.spec.master
+        for widget in right.grid_slaves():
+            if int(widget.grid_info()["row"]) >= 2:
+                widget.grid_configure(columnspan=2)
+        app.ttk.Label(right, text="归属站点").grid(row=0, column=1, sticky="w", padx=(12, 0))
+        app.ttk.Combobox(right, textvariable=self.owner, values=[self.ALL, *app.profile_names()], state="readonly",
+                         width=14).grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=(4, 10))
+
+    @property
+    def owners(self) -> dict[str, str]:
+        return self.app.station.setdefault("group_sites", {})
+
+    def show(self, name: str):
+        super().show(name)
+        site = self.owners.get(name)
+        self.owner.set(site if site in self.app.profile_names() else self.ALL)
+
+    def new(self):
+        super().new()
+        site = self.app.v["profile"].get().strip()
+        self.owner.set(site if site in self.app.profile_names() else self.ALL)
+
+    def reload(self):
+        super().reload()
+        self.saved = True
+
+    def save(self):
+        """tidypptsdd's save() shows the group again when it is saved, so its site comes first."""
+        name, before, site = self.name.get().strip(), dict(self.owners), self.owner.get()
+        self.owners.pop(self.editing, None)
+        self.owners.pop(name, None)
+        if site != self.ALL:
+            self.owners[name] = site
+        self.saved = False
+        super().save()
+        if self.saved:
+            settings.save(self.app.station)
+        else:
+            self.app.station["group_sites"] = before
+            self.owner.set(site)
+
+    def delete(self):
+        name = self.editing
+        super().delete()
+        if name and name not in self.config.groups and self.owners.pop(name, None):
+            settings.save(self.app.station)
 
 
 class AddSchedule:
