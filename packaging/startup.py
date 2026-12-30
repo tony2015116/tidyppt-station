@@ -3,6 +3,7 @@
     python packaging/startup.py dist/tidyppt-station [folder of another release]
 
 whole: until the window is on the screen; the first time in a new folder, and later times.
+The last monitor was of 72 stations and 75 days (sample.py), which the window shows.
 steps: a copy of the program in another folder notes the time of each step (the exe opens it
 through TIDYPPT_STATION_APP, as an update does); the program itself knows nothing of this."""
 
@@ -16,6 +17,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+import sample
 
 TIMES = 5
 
@@ -116,7 +119,7 @@ def main():
         temp = Path(temp)
         env = {**os.environ, "APPDATA": str(temp / "appdata")}
         os.environ["APPDATA"] = env["APPDATA"]
-        from tidyppt_station import settings
+        from tidyppt_station import results, settings
         settings.use_own_folder()
         from tidypptsdd.config import Config, Profile
         Config(profiles=[Profile(name="一场", url="http://a", username="a")], active_profile="一场",
@@ -125,10 +128,12 @@ def main():
         for i, folder in enumerate(sys.argv[1:3]):
             copy = temp / f"copy{i}"
             shutil.copytree(folder, copy)
+            sample.write(results.file("一场"), daily=any(copy.rglob("tidyppt_station/weights.py*")) or any(copy.rglob("weights*.pyc")))
             runs = [whole(copy / "tidyppt-station.exe", env) for _ in range(TIMES + 1)]
             print(f"whole, {'this version' if not i else 'the other'}: first {runs[0]:.0f}, "
                   f"later {statistics.median(runs[1:]):.0f}")
 
+        sample.write(results.file("一场"), daily=True)
         root = Path(sys.argv[1]) / "app"
         probe = temp / "probe"
         shutil.copytree(root / (root / "current.txt").read_text().strip(), probe)
