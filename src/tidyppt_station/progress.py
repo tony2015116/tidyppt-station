@@ -92,7 +92,8 @@ class ProgressTable:
         states = list(self.state.values())
         numbers = {"共": len(states), "完成": sum(s in ("ok", "empty") for s in states), "失败": states.count("fail")}
         for name, label in self.numbers.items():
-            label.configure(text=f"{name} {numbers[name]}")
+            if str(label.cget("text")) != (text := f"{name} {numbers[name]}"):
+                label.configure(text=text)
         shown = [name for name in self.numbers if numbers[name]]
         if shown != self.shown:
             self.shown = shown

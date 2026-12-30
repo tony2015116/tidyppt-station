@@ -49,6 +49,7 @@ STATES = {
     "field": ("field", ("disabled", "field_off"), ("focus", "field_focus")),
     "thumb": ("thumb", ("active", "thumb_hover")),
 }
+WIDE = ("field", "field_focus", "field_off", "track", "trough")
 ON = {"button": ("", "Ground", "Foot"), "main": ("", "Ground"), "trough": ("Ground",), "page_on": ("Track",),
       **{f"tag_{name}": ("", "Select", "Now") for name in PILLS}}       # the grounds of a box, when not only the page
 
@@ -87,10 +88,10 @@ def _cover(r: float, inset: float, tall: bool = False) -> list[list[float]]:
 
 
 @functools.lru_cache(maxsize=None)      # the look may be changed back
-def box(r: float, fill: str, line: str, ground: str, middle: int, width: float = 1, shadow: int = 0,
+def box(r: float, fill: str, line: str, ground: str, middle: tuple[int, int], width: float = 1, shadow: int = 0,
         top: bool = True) -> bytes:
-    """A rounded box, wide enough for its corners and `middle` more. top=False: the lower part of
-    a card, with a line at its top."""
+    """A rounded box: its corners, and `middle` (width, height) between them. top=False: the lower
+    part of a card, with a line at its top."""
     corner = int(r + 0.999)
     n = 2 * corner + 2
     fill, line, ground = _rgb(fill), _rgb(line or fill), _rgb(ground)
@@ -116,8 +117,8 @@ def box(r: float, fill: str, line: str, ground: str, middle: int, width: float =
             rows.append(rows[n - 1 - y])
             continue
         left = [pixel(x, y) for x in range(corner + 1)]
-        row = b"".join(left) + left[-1] * middle + b"".join(reversed(left))
-        rows += [row] * (middle + 1 if y == corner else 1)
+        row = b"".join(left) + left[-1] * middle[0] + b"".join(reversed(left))
+        rows += [row] * (middle[1] + 1 if y == corner else 1)
     return _png(rows)
 
 
@@ -151,10 +152,11 @@ def draw(root, colors: dict, height: int) -> dict[str, tuple]:
             root.skins[name] = tk.PhotoImage(master=root, data=data)
         corners[name] = corner
 
-    hair, middle = max(1, px(1)), px(48)
+    hair = max(1, px(1))
     of_state = {picture: name for name, (first, *more) in STATES.items() for picture in (first, *(p for _, p in more))}
     for name, (r, fill, border) in BOXES.items():
         r = {"round": (height + 2 * px(4)) // 2, "tag": (height + 2 * px(2)) // 2}.get(r) or max(2, px(r))
+        middle = px((60, 6) if name.startswith("tag") else (300, 16) if name in WIDE else (110, 16))
         for on in ON.get(of_state.get(name, name), ("",)):
             ground = "track" if on == "Track" else GROUNDS[on]
             put(f"{name}.{on}", box(r, colors[fill], colors[border] if border else "", colors[ground], middle, hair),
@@ -162,13 +164,13 @@ def draw(root, colors: dict, height: int) -> dict[str, tuple]:
     r, shadow = px(12), max(1, px(SHADOW))
     for name in ("card", "foot"):
         top = name == "card"
-        put(f"{name}.", box(r, colors["page" if top else "head"], colors["border"], colors["window"], px(200), hair,
+        put(f"{name}.", box(r, colors["page" if top else "head"], colors["border"], colors["window"], px((600, 120)), hair,
                             shadow, top), (r, r if top else hair + 1, r, r + shadow))
     r = max(2, px(3))
     put("bar.", bar(r, colors["fill"]), (r,) * 4)
-    put("row.", _png([_rgb(colors["border"]) * 400] * hair), (0,) * 4)
-    edge, plain = _rgb(colors["border"]) * 400, _rgb(colors["head"]) * 400
-    put("head.", _png([edge] * hair + [plain] * px(48) + [edge] * hair), (0, hair, 0, hair))
+    put("row.", _png([_rgb(colors["border"]) * px(1000)] * hair), (0,) * 4)
+    edge, plain = _rgb(colors["border"]) * px(500), _rgb(colors["head"]) * px(500)
+    put("head.", _png([edge] * hair + [plain] * px(30) + [edge] * hair), (0, hair, 0, hair))
     for name, color in (("tab", "page"), ("tab_on", "accent")):
         put(f"{name}.", _png([_rgb(colors[color]) * 200] * max(2, px(2))), (0,) * 4)
     return corners
@@ -273,9 +275,11 @@ class Tags:
 
     def __init__(self, tree, columns: dict):
         self.tree, self.columns, self.labels, self.waiting = tree, columns, [], False
+        self.shown: dict = {}       # label -> what it shows and where
         for name in ("insert", "delete", "item", "set", "move", "selection_set", "see"):
             setattr(tree, name, self.after(getattr(tree, name)))
-        for event in ("<Configure>", "<<TreeviewSelect>>", "<<ThemeChanged>>", "<B1-Motion>", "<ButtonRelease-1>", "<Map>"):
+        tree.bind("<<ThemeChanged>>", lambda e: (self.shown.clear(), self.later()), add="+")
+        for event in ("<Configure>", "<<TreeviewSelect>>", "<B1-Motion>", "<ButtonRelease-1>", "<Map>"):
             tree.bind(event, lambda e: self.later(), add="+")
 
     def after(self, method):
@@ -327,13 +331,20 @@ class Tags:
                     self.labels.append(self.make(ttk.Label(tree)))
                 label = self.labels[used]
                 used += 1
-                label.configure(text=text, style=f"{ground}{kind}.Tag.TLabel")
+                now = (text, f"{ground}{kind}.Tag.TLabel", cell)
+                before = self.shown.get(label)
+                if now == before:       # drawing it again takes time
+                    continue
+                self.shown[label] = now
+                if before is None or now[:2] != before[:2]:
+                    label.configure(text=text, style=now[1])
                 x, top, w, h = cell
                 tall = min(label.winfo_reqheight(), h - 2)
                 label.place(x=x + px(2), y=top + (h - tall) // 2, height=tall,
                             width=min(label.winfo_reqwidth(), max(1, w - px(4))))
         for label in self.labels[used:]:
-            label.place_forget()
+            if self.shown.pop(label, None):
+                label.place_forget()
 
     def make(self, label):
         """A click on a tag is one on the table."""
