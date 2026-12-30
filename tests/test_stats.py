@@ -426,8 +426,11 @@ def test_stats_page(farm, monkeypatch, tmp_path):
 
     runlog.path().parent.mkdir(parents=True, exist_ok=True)
     runlog.path().write_text(moved("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in farm.records)), encoding="utf-8")
-    for file in [f for f in farm_folder(farm).parent.rglob("*.csv")]:
-        file.rename(file.with_name(moved(file.name)))
+    files = [(f.rename(f.with_name(f"{f.name}.old")), f.with_name(moved(f.name)))      # first all away: the days overlap
+             for f in list(farm_folder(farm).parent.rglob("*.csv"))]
+    for old, new in files:
+        assert not new.exists()
+        old.rename(new)
     out, jobs = {}, []
 
     def download(job, log, stop):
