@@ -562,8 +562,14 @@ def test_paused_and_not_yet_due(farm):
     farm.good(4, 3, 2, 1)
     early = NOW.replace(hour=6)             # today's download is still to come
     r = data_days(farm, now=early)
-    assert data_states(r)[0] == ["ok"] * 4 + [None] and r.days[-1].monitor is None
+    assert data_states(r)[0] == ["ok"] * 4 + ["wait"] and r.days[-1].monitor is None
+    assert [s.days[-1] for s in r.stations] == ["wait"] * 4 and not r.missing() and r.count("数据下载")["ok"] == 4
+    # a station that is not tested any more does not wait
+    ended = data_days(farm, now=early, batch_ends={"batch2": day(3)})
+    assert [s.days[-1] for s in ended.stations] == ["wait", "wait", None, None]
     assert data_days(farm).days[-1].download == "miss"
+    farm.file("一场", "101", day(1), day(0))             # one is there already, the others are not
+    assert [s.days[-1] for s in data_days(farm, now=early).stations] == ["ok", "wait", "wait", "wait"]
     farm.config.schedules[0]["paused"] = day(1)
     farm.config.schedules[1]["paused"] = day(1)
     assert data_days(farm).days[-1].download is None and not data_days(farm).missing()

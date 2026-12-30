@@ -10,7 +10,8 @@ A file is ok, empty (无数据, which is fine too) or miss. A day of 数据下�
     ok     the file of every station is there
     part   of some stations only
     miss   of none
-    None   nothing is expected, or yesterday's download is still to come
+    wait   yesterday, while today's download can still be going on
+    None   nothing is expected
 
 and a day of 数据监控
 
@@ -28,9 +29,9 @@ from . import batches, groups, runlog, runstats, settings
 from .runstats import DOWNLOAD, MONITOR
 
 STATES = ("ok", "part", "miss")
-NAMES = {"ok": "完成", "part": "部分", "miss": "没有", None: ""}
+NAMES = {"ok": "完成", "part": "部分", "miss": "没有", "wait": "等今天下载", None: ""}
 MONITORED = {"ok": "监控过", "part": "要再监控", "miss": "没监控", None: ""}
-FILES = {"ok": "有数据", "empty": "无数据", "miss": "缺", None: ""}
+FILES = {"ok": "有数据", "empty": "无数据", "miss": "缺", "wait": "等今天下载", None: ""}
 BY_HAND = "手动"
 
 
@@ -39,7 +40,7 @@ class Station:
     name: str
     site: str
     batch: str
-    days: list[str | None]           # ok, empty, miss, or None (not expected), one for each day
+    days: list[str | None]           # ok, empty, miss, wait, or None (not expected), one for each day
 
     @property
     def missing(self) -> int:
@@ -175,7 +176,7 @@ def compute(root: str, farm: str, config, s: dict, records: list[dict], days: in
             file = files.filled((site, station, day.day))
             if file is None and day is out.days[-1] and any(_to_come(x[3], now) for x in here):
                 day.to_come = True
-                states.append(None)
+                states.append("wait")
                 continue
             state = "miss" if file is None else "empty" if file[1] else "ok"
             states.append(state)
@@ -190,6 +191,7 @@ def compute(root: str, farm: str, config, s: dict, records: list[dict], days: in
             if r["kind"] == "monitor" and r.get("ok") and r.get("farm") == farm and r.get("from")]
     for day in out.days:
         if day.to_come:
+            day.download = "wait"
             continue
         there = day.ok + day.empty
         if there + day.miss:
