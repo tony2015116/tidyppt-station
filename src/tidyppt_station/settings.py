@@ -367,7 +367,9 @@ def all_over(result: dict) -> bool:
 def monitored_days(result: dict | None) -> tuple[str, str, int | None]:
     """(first day, last day, alerts) of run_zh's result."""
     try:
-        s, alerts = result["monitor"].settings, result["watch"].alerts
+        from tidypptsdm._watch import listed
+
+        s, alerts = result["monitor"].settings, listed(result["watch"].alerts)      # as many as the tab shows
         return (str(s["start_date"])[:10], str(s["end_date"])[:10], int((alerts["level"] != "absent").sum()))
     except (TypeError, KeyError, AttributeError):
         return "", "", None
