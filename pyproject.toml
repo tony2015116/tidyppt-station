@@ -11,12 +11,12 @@ license-files = ["LICENSE"]
 authors = [{ name = "Meng Guo", email = "tony2015116@163.com" }]
 requires-python = ">=3.10"
 dependencies = [
-  # 系统关注 and 数据下载: tidypptsdd 0.4.1 (drives Chrome or Edge by itself, no Playwright).
-  # Move to @v0.4.1 once that release is tagged.
-  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@a92a88593a59c7107cdbcc563f94ace1651460ec",
-  # 数据监控: tidypptsdm 1.5.0 (导出合并数据; tables in Chinese; pigs that change stations or ear tags; the browser draws the charts).
-  # Move to "tidypptsdm>=1.5.0" once that release is on PyPI.
-  "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@7a94a5c7e12620de1bb1e1062a2dafcfaab0648b",
+  # 系统关注 and 数据下载: tidypptsdd 0.4.2 (drives Chrome or Edge by itself, no Playwright).
+  # Move to @v0.4.2 once that release is tagged.
+  "tidypptsdd @ git+https://github.com/tony2015116/tidypptsdd-py@f33034d52e2e068d01194f7be1e5db5a8b9b4619",
+  # 数据监控: tidypptsdm 1.5.1 (导出合并数据; tables in Chinese; pigs that change stations or ear tags; the browser draws the charts).
+  # Move to "tidypptsdm>=1.5.1" once that release is on PyPI.
+  "tidypptsdm @ git+https://github.com/tony2015116/tidypptsdm-py@5449e1f26053aa639315b8280f663744a34a6150",
 ]
 
 [project.optional-dependencies]

@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.8</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.9</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -254,6 +254,7 @@ res &lt;- run_pipeline(raw)</pre>
         <li>点“添加定时”。每天到点下载<b>昨天</b>的数据，并补上最近 30 天里缺少或不完整的；已下载完整的跳过。电脑关机错过了几天，下次运行时会自动补上。</li>
         <li>有没下载成功的，<b>1 小时后自动重试</b>，当天最多 3 次，只下载还缺的；补到新数据后重新监控。过了当天就由第二天的定时接着补。</li>
       </ol>
+      <p>同一个站点的几个任务时间可以相同：它们排队下载，前一个下完再开始下一个。不同站点的任务同时进行。</p>
       <p>勾选了“全场下载完自动监控”时，这个场的最后一个定时下载完成后接着监控。</p>
 
       <h3>按场定时：一个任务下完整个场</h3>
@@ -342,7 +343,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.8 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.9 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 

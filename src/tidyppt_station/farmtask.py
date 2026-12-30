@@ -533,6 +533,9 @@ def schedule_dialog_class():
                 self.site_rows.frame.grid(row=4, column=0, columnspan=4, sticky="ew", pady=(8, 0))
             else:
                 self.edit.configure(text="选中的定时任务")
+                if entry:       # where it downloads to now (see cli._run_site)
+                    self.v["download_path"].set(settings.task_folder(
+                        self.v["download_path"].get(), self.app.data_root(), entry.get("profile", ""), self.app.station))
                 self.site_rows.frame.grid_remove()
 
         def paused_text(self, entry):

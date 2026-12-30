@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -153,6 +154,14 @@ def raw_folder(root, site: str, s: dict) -> Path:
     return base if site == farm else base / site
 
 
+def task_folder(path: str, root, site: str, s: dict) -> str:
+    """Where a daily task of one site downloads to. The task keeps the folder of the day it was
+    made; when that is a 原始数据 folder of this layout, the task goes on to the site's folder of
+    now, where the monitor reads. A folder that was chosen elsewhere stays."""
+    parts = [part for part in re.split(r"[\\/]+", path.strip()) if part]
+    return str(raw_folder(root, site, s)) if root and site and (not parts or RAW in parts[-2:]) else path
+
+
 def results_folder(root, farm: str) -> Path:
     return Path(root) / farm / RESULTS
 
@@ -173,6 +182,22 @@ def farm_files(root, farm: str, sites: list[str], s: dict) -> tuple[list[Path], 
     clashes = {st: list(at) for st, at in by_station.items() if len(at) > 1}
     files = [f for st, at in sorted(by_station.items()) if st not in clashes for fs in at.values() for f in fs]
     return files, clashes
+
+
+def not_downloaded(root, farm: str, sites: list[str], s: dict):
+    """For run_zh(): (station, day) -> whether the station's file of that day is missing or not
+    complete. False for a station whose files are not in a folder of its name: nobody knows."""
+    from .runlog import _saved, filled
+
+    folders = [raw_folder(root, site, s) for site in sites_of(farm, sites, s) or [farm]]
+    known: dict[str, list[dict]] = {}
+
+    def missing(station: str, day) -> bool:
+        if station not in known:
+            known[station] = [saved for folder in folders if (saved := _saved(folder, station))]
+        return bool(known[station]) and all(filled(saved, str(day)[:10]) is None for saved in known[station])
+
+    return missing
 
 
 def clash_text(clashes: dict[str, list[str]]) -> str:
@@ -300,7 +325,8 @@ def monitor_farm(root, farm: str, sites: list[str], s: dict, log, config=None) -
     sink = TeeSink(LogSink(log), FileSink(handle) if handle else None)
     try:
         args = sdm_gui.App._monitor_args({**sdm_gui.DEFAULTS, **m})
-        return run_zh(files, out, sink, format=m.get("format", "xlsx"), start_dates=starts, **args)
+        return run_zh(files, out, sink, format=m.get("format", "xlsx"), start_dates=starts,
+                      not_downloaded=not_downloaded(root, farm, sites, s), **args)
     except Exception as error:  # noqa: BLE001 - a scheduled run only leaves the log
         log(f"✗ 数据监控出错：{type(error).__name__}: {error}")
         return None
