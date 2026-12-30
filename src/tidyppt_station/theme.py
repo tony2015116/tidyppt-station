@@ -192,7 +192,39 @@ def draw_check(image, n: int, checked: bool, fill: str, border: str, gap: int) -
     image.put(" ".join(rows), to=(0, 0))
 
 
-def apply(root) -> tuple[tuple, tuple]:
+def named_font(root, name: str, family: str, size: int, weight: str = "normal") -> str:
+    """A font that Tk knows by its name: a zoom changes it in every widget that has it."""
+    from tkinter import font as tkfont
+
+    if not hasattr(root, "own_fonts"):
+        root.own_fonts = {}             # kept: Tk forgets a font with its Python object
+    font, seen = root.own_fonts.get(name, (None, None))
+    if not font:
+        font = tkfont.Font(root=root, name=f"Station{name}", family=family, size=size, weight=weight)
+    elif seen != scale.S:       # Tk draws every widget again
+        font.configure(family=family, size=size, weight=weight)
+    root.own_fonts[name] = font, scale.S
+    return f"Station{name}"
+
+
+def zoom(root, chosen: float) -> None:
+    """Show the open windows larger or smaller."""
+    root.zoomed = True
+    scale.zoom(root, chosen)
+    apply(root)
+    root.update_idletasks()
+    _fields_again(root)
+
+
+def _fields_again(widget) -> None:
+    """Tk puts the text of a field in the middle of its old height, until it is configured again."""
+    if widget.winfo_class() in ("TEntry", "TCombobox"):
+        widget.configure(width=widget.cget("width"))
+    for child in list(widget.children.values()):
+        _fields_again(child)
+
+
+def apply(root) -> tuple[str, str]:
     """Fonts, colours and styles for the window and its dialogs; again after use().
     Returns (base font, mono font)."""
     import tkinter as tk
@@ -208,7 +240,10 @@ def apply(root) -> tuple[tuple, tuple]:
     size = 9
     for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
         tkfont.nametofont(name, root=root).configure(family=ui, size=size)
-    base, bold, title = (ui, size), (ui, size, "bold"), (ui, size + 1, "bold")
+    base, bold, title, small, fixed = (named_font(root, *f) for f in (
+        ("Base", ui, size), ("Bold", ui, size, "bold"), ("Title", ui, size + 1, "bold"), ("Small", ui, size - 1),
+        ("Mono", mono, size)))
+    named_font(root, "Badge", ui, 7, "bold")
 
     style = ttk.Style(root)
     style.theme_use("clam")
@@ -245,6 +280,8 @@ def apply(root) -> tuple[tuple, tuple]:
     style.configure("PickOn.TButton", padding=(14, 4), width=-4, foreground="#FFFFFF")
     style.configure("Link.TButton", padding=(4, 2), width=-1, foreground=C["muted"])
     style.map("Link.TButton", foreground=[("disabled", C["faint"]), ("active", accent), ("focus", accent)])
+    style.configure("Zoom.TButton", padding=(4, 3), width=-2)
+    style.configure("Zoom.TLabel", padding=(0, 3))
     style.configure("Stop.TButton", foreground=C["bad"])
     for name in ("", "Main.", "Stop."):         # on the grey ground, between and under the cards
         style.configure(f"Ground.{name}TButton", background=C["window"])
@@ -273,7 +310,7 @@ def apply(root) -> tuple[tuple, tuple]:
         style.configure(name, padding=(9, 5) if name == "TEntry" else (9, 5, 0, 5))
         style.map(name, foreground=[("disabled", C["faint"])])
 
-    if scale.S != 1:        # what clam draws in pixels of its own
+    if scale.S != 1 or hasattr(root, "zoomed"):      # what clam draws in pixels of its own
         style.configure("TRadiobutton", indicatorsize=10)
     style.configure("Drop.TButton", padding=(5, 5), width=2, foreground=C["muted"])
 
@@ -308,21 +345,21 @@ def apply(root) -> tuple[tuple, tuple]:
     # labels; Muted, Hint, Section and Alert are also used by the dialogs of tidypptsdd
     for name, options in {
         "Muted": dict(foreground=C["muted"]), "Hint": dict(foreground=accent), "Section": dict(font=title),
-        "Strong": dict(foreground=accent, font=bold), "Number": dict(font=(ui, 15, "bold")),
+        "Strong": dict(foreground=accent, font=bold), "Number": dict(font=named_font(root, "Number", ui, 15, "bold")),
         "Alert": dict(foreground=C["warn"], background=C["warn_bg"], padding=(12, 7)),
         "Strip": {}, "StripMuted": dict(foreground=C["muted"]), "StripOk": dict(foreground=accent),
         "StripLine": dict(foreground=C["strip_line"]), "StripLink": dict(foreground=accent, font=bold),
         "Ground": dict(background=C["window"]), "Ground.Muted": dict(background=C["window"]),
-        "AppName": dict(font=(ui, size + 2, "bold")), "AppLine": dict(foreground=C["muted"], font=(ui, size - 1)),
+        "AppName": dict(font=named_font(root, "AppName", ui, size + 2, "bold")), "AppLine": dict(foreground=C["muted"], font=small),
         "LogTitle": dict(background=C["log"], font=bold), "LogLink": dict(background=C["log"], foreground=C["muted"]),
-        "LogLine": dict(background=C["log"], font=(mono, size)),
+        "LogLine": dict(background=C["log"], font=fixed),
     }.items():
         style.configure(f"{name}.TLabel", **options)
     style.configure("Log.TFrame", background=C["log"])
     style.configure("Foot.TButton", background=C["log"])
     style.configure("Foot.TCheckbutton", background=C["log"])
     style.map("Foot.TCheckbutton", background=[("active", C["log"])])
-    return base, (mono, size)
+    return base, fixed
 
 
 # ---------------------------------------------------------------- parts of a page
@@ -444,13 +481,17 @@ class NavBar:
             picture = ttk.Label(self.row, image=icon)
             picture.image = icon        # Tk does not keep it
             picture.pack(side="left", padx=(0, 10))
+            self.picture = picture
         names = ttk.Frame(self.row)
         names.pack(side="left", padx=(0, 18))
+        self.names = names
+        self.row.bind("<Configure>", lambda e: self.fit())
         ttk.Label(names, text=name, style="AppName.TLabel").pack(anchor="w")
         self.line = ttk.Label(names, style="AppLine.TLabel")
         self.line.pack(anchor="w")
         track = ttk.Frame(self.row, style="Track.TFrame", padding=4)
         track.pack(side="left")
+        self.track = track
         for i, tab in enumerate(tabs.tabs()):
             label = ttk.Label(track, text=tabs.tab(tab, "text"), style="Nav.TLabel", cursor="hand2", anchor="center")
             label.pack(side="left", padx=(2 if i else 0, 0))
@@ -459,6 +500,15 @@ class NavBar:
         self.badges: dict[int, tuple] = {}
         tabs.enable_traversal()     # Ctrl+Tab
         tabs.bind("<<NotebookTabChanged>>", lambda e: self.show(), add="+")
+
+    def fit(self):
+        """In a narrow window the name of the program makes room for the rest."""
+        rest = sum(w.winfo_reqwidth() + px(10) for w in self.row.pack_slaves() if w is not self.names)
+        room = rest + self.names.winfo_reqwidth() + px(28) <= self.row.winfo_width()
+        if room and not self.names.winfo_manager():
+            self.names.pack(side="left", padx=(0, 18), before=self.track)
+        elif not room:
+            self.names.pack_forget()
 
     def show(self):
         current = self.tabs.index("current")
@@ -480,7 +530,7 @@ class NavBar:
         ground = C["page_on" if i == self.tabs.index("current") else "track"]
         image = rounded(self.row, size if len(text) < 2 else px(8 + 6 * len(text)), size, size / 2, C["day_fail"], ground)
         dot = tk.Label(label, image=image, text=text, compound="center", bd=0, padx=0, pady=0, bg=ground,
-                       fg="#FFFFFF", font=("TkDefaultFont", 7, "bold"), cursor="hand2")
+                       fg="#FFFFFF", font="StationBadge", cursor="hand2")
         dot.image = image       # Tk does not keep it
         dot.place(relx=1.0, x=-px(2), y=px(2), anchor="ne")
         dot.bind("<Button-1>", lambda e: self.tabs.select(i))
@@ -496,11 +546,38 @@ class NavBar:
         label.bind("<Button-1>", lambda e: command())
         return label
 
+    def zoomer(self, change):
+        """－ 100% ＋; it calls change(-1), change(1), and change(0) for 100 %."""
+        made = Zoomer(self.row, change)
+        made.frame.pack(side="right", padx=(6, 8))
+        return made
+
     def tag(self):
         """The coloured tag that says what the program is doing."""
         label = self.ttk.Label(self.row, style="Ok.Tag.TLabel")
         label.pack(side="right", padx=(0, 6))
         return label
+
+
+class Zoomer:
+    """The size of the window: smaller, how large it is now (a click: 100 %), larger."""
+
+    def __init__(self, parent, change):
+        from tkinter import ttk
+
+        self.frame = ttk.Frame(parent)
+        self.less = ttk.Button(self.frame, text="－", style="Zoom.TButton", command=lambda: change(-1))
+        self.now = ttk.Label(self.frame, style="Zoom.TLabel", cursor="hand2", anchor="center", width=5)
+        self.more = ttk.Button(self.frame, text="＋", style="Zoom.TButton", command=lambda: change(1))
+        for widget in (self.less, self.now, self.more):
+            widget.pack(side="left")
+        self.now.bind("<Button-1>", lambda e: change(0))
+        self.show()
+
+    def show(self) -> None:
+        self.now.configure(text=f"{scale.ZOOM:.0%}")
+        self.less.state(["disabled" if scale.ZOOM == scale.ZOOMS[0] else "!disabled"])
+        self.more.state(["disabled" if scale.ZOOM == scale.ZOOMS[-1] else "!disabled"])
 
 
 def _paint(master, w: int, h: int, color_at):

@@ -53,11 +53,11 @@ class DayCells:
         from tkinter import font
 
         self.canvas = tk.Canvas(parent, bg=theme.C["page"], highlightthickness=0)
-        self.scale = float(self.canvas.tk.call("tk", "scaling")) / (96 / 72)
-        self.canvas.configure(height=round(self.HEIGHT * self.scale))
+        self.resize()
         family = font.nametofont("TkDefaultFont", root=self.canvas).actual("family")
-        self.fonts = {"text": (family, 9), "small": (family, 8), "bold": (family, 9, "bold"),
-                      "tiny": (family, 8, "bold"), "title": (family, 10, "bold"), "number": (family, 15, "bold")}
+        self.fonts = {name: theme.named_font(self.canvas._root(), f"Cells_{name}", family, *how) for name, how in {
+            "text": (9,), "small": (8,), "bold": (9, "bold"), "tiny": (8, "bold"), "title": (10, "bold"),
+            "number": (15, "bold")}.items()}
         self.images: dict = {}
         self.result: runstats.Result | None = None
         self.picked, self.over, self.on_pick = "", None, on_pick
@@ -65,6 +65,10 @@ class DayCells:
         self.canvas.bind("<Button-1>", self.click)
         self.canvas.bind("<Motion>", self.move)
         self.canvas.bind("<Leave>", lambda e: self.tell(None))
+
+    def resize(self) -> None:
+        self.scale = float(self.canvas.tk.call("tk", "scaling")) / (96 / 72)
+        self.canvas.configure(height=round(self.HEIGHT * self.scale))
 
     def text(self, x, y, text, font="text", color="text", anchor="w", **options):
         return self.canvas.create_text(x * self.scale, y * self.scale, text=text, font=self.fonts[font],
