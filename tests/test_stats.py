@@ -426,8 +426,11 @@ def test_stats_page(farm, monkeypatch, tmp_path):
 
     runlog.path().parent.mkdir(parents=True, exist_ok=True)
     runlog.path().write_text(moved("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in farm.records)), encoding="utf-8")
-    for file in [f for f in farm_folder(farm).parent.rglob("*.csv")]:
-        file.rename(file.with_name(moved(file.name)))
+    files = [(f.rename(f.with_name(f"{f.name}.old")), f.with_name(moved(f.name)))      # first all away: the days overlap
+             for f in list(farm_folder(farm).parent.rglob("*.csv"))]
+    for old, new in files:
+        assert not new.exists()
+        old.rename(new)
     out, jobs = {}, []
 
     def download(job, log, stop):
@@ -488,4 +491,4 @@ def test_stats_page(farm, monkeypatch, tmp_path):
     assert sorted(jobs) == [("http://a", "102", data, data), ("http://b", "301", data, data)]
     assert out["typed"] == ("一场", "999")
     assert "batch1,102" in (tmp_path / "x.csv").read_text(encoding="utf-8-sig")
-    assert [r["how"] for r in runlog.read() if r["kind"] == "download"][-2:] == ["手动", "手动"]
+    assert [r["how"] for r in runlog.read() if r["kind"] == "download" and not r["task"]] == ["手动", "手动"]

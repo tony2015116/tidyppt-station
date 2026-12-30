@@ -836,3 +836,59 @@ def test_batch_start_dates_in_the_window(appdata, monkeypatch):
     assert out["renamed"] == {"一批": "2024-05-23", "二批": "2024-05-20"}
     assert out["deleted"] == {"一批": "2024-05-23"}
     assert "其中 1 台从开始测定日期算起" in out["log"]
+
+
+def test_task_folder_follows_the_settings():
+    from tidyppt_station import settings
+
+    s = {"farms": {"西区": "新场"}}
+    now = str(settings.raw_folder("D:/新", "西区", s))
+    for old in ("", "D:/旧/一场/原始数据/西区", "D:\\旧\\西区\\原始数据", "D:/旧/一场/原始数据/"):
+        assert settings.task_folder(old, "D:/新", "西区", s) == now
+    assert settings.task_folder("E:/另选", "D:/新", "西区", s) == "E:/另选"
+    assert settings.task_folder("D:/旧/一场/原始数据", "", "西区", s) == "D:/旧/一场/原始数据"
+
+
+def test_scheduled_run_downloads_to_the_folder_of_now(appdata, monkeypatch):
+    from tidypptsdd import cli as sdd_cli
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import cli, runlog, settings
+
+    settings.use_own_folder()
+    task = {"name": "w", "time": "07:30", "profile": "西区", "locations": "301", "browser": "edge",
+            "download_path": str(appdata / "old" / "西区" / "原始数据")}
+    Config(profiles=[Profile(name="西区")], active_profile="西区", download_path=str(appdata / "new"),
+           schedules=[task]).save()
+    settings.save({**settings.load(), "farms": {"西区": "一场"}, "monitor_after_download": False})
+    seen = []
+    monkeypatch.setattr(sdd_cli, "main", lambda argv: seen.append(sdd_cli._parser().parse_args(argv).out) or 0)
+    argv = ["run", "--log", "w", "--profile", "西区", "--locations", "301"]
+    for out in (task["download_path"], str(appdata / "chosen")):
+        assert cli.run([*argv, "--out", out]) == 0
+    assert seen == [str(appdata / "new" / "一场" / "原始数据" / "西区"), str(appdata / "chosen")]
+
+
+def test_report_tells_a_missing_download_from_a_stopped_station(appdata):
+    import pandas as pd
+    from tidypptsdm.datasets import load_example
+
+    from tidyppt_station import settings
+
+    settings.use_own_folder()
+    raw = appdata / "data" / "一场" / "原始数据"
+    d = load_example("nedap").astype({"location": str})
+    day = pd.to_datetime(d["visit_time"]).dt.strftime("%Y-%m-%d")
+    for (station, date), g in d[(day >= "2024-05-18") & (day < "2024-05-25")].groupby(["location", day]):
+        if (station, date) != ("101", "2024-05-24"):
+            _csv(raw / "NonEmptyCSVs" / station / f"location{station}_{date}data_2024-05-25download.csv",
+                 g.to_csv(index=False))
+
+    def alert() -> tuple:
+        result = settings.monitor_farm(appdata / "data", "一场", ["一场"], settings.load(), print)
+        a = result["watch"].alerts
+        return tuple(a.loc[a["location"] == "101", ["level", "type"]].iloc[0])
+
+    assert alert() == ("warning", "station_not_downloaded")
+    _csv(raw / "EmptyCSVs" / "101" / "location101_2024-05-24data_2024-05-25download.csv", "a,b\n")
+    assert alert() == ("danger", "station_down")       # the site was asked and has nothing

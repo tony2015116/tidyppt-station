@@ -208,3 +208,30 @@ def test_clear_in_the_window(appdata):
     gui.run_gui(autoclose_ms=300, on_ready=ready)
     assert out == {"rows": 2, "left": 1, "nothing": "disabled", "busy": (None, 1)}
     assert alertlog.count("一场") == (1, 1) and alertlog.count("二场") == (2, 2)
+
+
+def test_rows_that_wait_for_excel_are_counted_and_cleared(appdata, monkeypatch):
+    from tidypptsdd import alerts
+
+    from tidyppt_station import alertlog, settings
+
+    settings.use_own_folder()
+    path, fields = alerts.history_path(), alerts.HISTORY_FIELDS
+    row = ["一场" if name == "站点" else "2026-01-01" if name == "日期" else "x" for name in fields]
+    alerts._write_rows(path, fields, [row])
+    alerts._write_rows(alerts.waiting_path(path), fields, [row, row])
+    write = alerts._write_rows
+
+    def locked(file, *args):
+        if file == path:
+            raise PermissionError("open in Excel")
+        write(file, *args)
+
+    monkeypatch.setattr(alerts, "_write_rows", locked)
+    assert alertlog.count("一场") == (3, 0)
+    with pytest.raises(OSError):
+        alertlog.clear("一场")
+    assert alertlog.count("一场") == (3, 0)
+    monkeypatch.setattr(alerts, "_write_rows", write)
+    assert alertlog.clear("一场") == (3, 0) and alertlog.count("一场") == (0, 0)
+    assert not alerts.waiting_path(path).exists()

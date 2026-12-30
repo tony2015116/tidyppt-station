@@ -17,37 +17,36 @@ def _files() -> tuple[tuple[Path, str], tuple[Path, str]]:
 
 
 def _split(path: Path, column: str, site: str, days: int | None) -> tuple[list[str], list[dict], int]:
-    """(the columns, the rows to keep, how many go). days: only what is older; None: all."""
+    """(the columns, the rows to keep, how many go). days: only what is older; None: all.
+    OSError when rows wait beside a file that is open in Excel."""
     try:
+        alerts.merge_waiting(path, alerts.HISTORY_FIELDS if path == alerts.history_path() else alerts.RUN_FIELDS)
         with open(path, encoding="utf-8-sig", newline="") as handle:
             reader = csv.DictReader(handle)
             rows, fields = list(reader), list(reader.fieldnames or [])
     except FileNotFoundError:
         return [], [], 0
-    first = (dt.date.today() - dt.timedelta(days=days)).isoformat() if days is not None else ""
-
-    def goes(row: dict) -> bool:
-        if row.get("站点") != site:
-            return False
-        if days is None:
-            return True
-        for text in (alerts.iso_date(row.get(column) or ""), row.get("记录时间") or ""):
-            try:
-                return dt.date.fromisoformat(text[:10]).isoformat() < first
-            except ValueError:      # not a date: the time when it was recorded
-                pass
-        return False
-
-    keep = [row for row in rows if not goes(row)]
+    keep = [row for row in rows if not _goes(row, column, site, days)]
     return fields, keep, len(rows) - len(keep)
 
 
+def _goes(row: dict, column: str, site: str, days: int | None) -> bool:
+    if row.get("站点") != site:
+        return False
+    if days is None:
+        return True
+    first = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+    for text in (alerts.iso_date(row.get(column) or ""), row.get("记录时间") or ""):
+        try:
+            return dt.date.fromisoformat(text[:10]).isoformat() < first
+        except ValueError:      # not a date: the time when it was recorded
+            pass
+    return False
+
+
 def count(site: str, days: int | None = None) -> tuple[int, int]:
-    """How many alerts and checks clear() would remove."""
-    try:
-        return tuple(_split(path, column, site, days)[2] for path, column in _files())
-    except OSError:
-        return 0, 0
+    """How many alerts and checks clear() would remove, with the rows that wait while a file is open in Excel."""
+    return tuple(sum(_goes(row, column, site, days) for row in alerts._read_rows(path)) for path, column in _files())
 
 
 def clear(site: str, days: int | None = None) -> tuple[int, int]:

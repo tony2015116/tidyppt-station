@@ -98,6 +98,11 @@ def _run_site(argv: list[str], tried: int = 0) -> int:
     args = sdd_cli._parser().parse_args(argv)
     config = Config.load(Path(args.config) if args.config else None)
     task = args.log if config.schedule(args.log or "") else ""
+    if task and args.out:      # the data folder or the farm may have changed since the task was made
+        folder = settings.task_folder(args.out, config.download_path, args.profile or config.active_profile, settings.load())
+        if folder != args.out:
+            argv = [*argv, "--out", folder]      # the last one counts
+            args = sdd_cli._parser().parse_args(argv)
     record = _record(args, config, task, tried)
     code = sdd_cli.main(argv)
     try:

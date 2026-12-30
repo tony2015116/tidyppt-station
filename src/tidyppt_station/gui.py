@@ -603,11 +603,13 @@ class MonitorPanel(sdm_gui.App):
         starts, problems = batches.station_starts(self.farm.get(), st.config, st.station)
         for line in problems:
             self.q.put(("line", line, "warn"))
-        super()._work({**s, "data": files, "start_dates": starts})
+        missing = settings.not_downloaded(st.data_root(), self.farm.get(), st.profile_names(), st.station)
+        super()._work({**s, "data": files, "start_dates": starts, "not_downloaded": missing})
 
     @staticmethod
     def _monitor_args(s: dict) -> dict:
-        return {**sdm_gui.App._monitor_args(s), "start_dates": s.get("start_dates")}
+        return {**sdm_gui.App._monitor_args(s), "start_dates": s.get("start_dates"),
+                "not_downloaded": s.get("not_downloaded")}
 
 
 class StationApp(sdd_gui.App):
