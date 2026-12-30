@@ -8,6 +8,7 @@ import pytest
 def appdata(tmp_path, monkeypatch):
     """A fresh %APPDATA% and the settings of tidypptsdd / tidypptsdm as they were."""
     from tidypptsdd import downloader, schedule
+    from tidypptsdd.config import Config
     from tidypptsdm import gui as sdm_gui
 
     from tidyppt_station import settings
@@ -18,6 +19,7 @@ def appdata(tmp_path, monkeypatch):
     monkeypatch.setattr(schedule, "exe_command", schedule.exe_command)
     monkeypatch.setattr(sdm_gui, "SETTINGS_FILE", tmp_path / "home" / ".tidypptsdm.json")
     monkeypatch.setattr(settings, "_done", False)
+    monkeypatch.setattr(Config, "job", Config.job)
     return tmp_path
 
 

@@ -17,7 +17,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import batches, runlog, settings
+from . import batches, groups, runlog, settings
 
 FIRST = 300              # older files before the monitor: some 7 minutes
 BUDGET = 90 * 60         # seconds since the start of the run; the task is ended after 120 minutes
@@ -41,10 +41,11 @@ class Rule:
         farm = settings.farm_of(site, s)
         starts, ends = (batches.of_farm(farm, config.schedules, s, key) for key in (batches.KEY, batches.ENDS))
         found: dict[str, dict[str, tuple]] = {}
+        known = groups.for_site(site, config, s)
         for task in config.schedules:
             for batch, at, locations in batches.rows_of(task):
                 if at == site:
-                    for station in runlog.expand(locations, config.groups):
+                    for station in runlog.expand(locations, known):
                         found.setdefault(station, {})[batch] = starts.get(batch), ends.get(batch)
         dated = {station: list(x.values()) for station, x in found.items() if any(map(any, x.values()))}
         if dated:

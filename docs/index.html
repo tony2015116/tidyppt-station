@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.21</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.23</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -105,7 +105,7 @@
       <ul>
         <li><b>站点</b>：在第一行选。这一行同时显示所属场、网址、账号和保存位置，点“更改设置”到设置页签修改。</li>
         <li><b>测定站</b>：写测定站编号，如 <code>606, 607</code>、<code>601-610</code>，或分组名。下方的分组按钮点一下加入、再点一下去掉，“清除”一次清空，“管理分组…”编辑分组；下面会显示一共多少台测定站。打开程序或换一个站点后这一格是空的，要重新选，免得按别的站点的测定站去下载；没选时不能开始下载。</li>
-        <li><b>分组的归属站点</b>：在“管理分组…”里给每个分组选它属于哪个站点，换站点后只显示这个站点的分组。选“所有站点”的分组每个站点都显示（以前的分组都是这样）。归属只影响显示，不影响定时任务。</li>
+        <li><b>分组的归属站点</b>：在“管理分组…”里给每个分组选它属于哪个站点，换站点后只显示这个站点的分组。选“所有站点”的分组每个站点都显示（以前的分组都是这样）。几个站点可以有同名的分组，比如一区和二区各有自己的“2栋”，点“新建分组”、写同一个名称、选另一个站点就行，左边的列表会写明是哪个站点的。下载、定时任务和监控都按各自站点的“2栋”找测定站。</li>
         <li><b>日期</b>：从……至……，逐天下载；“昨天”“前天”“近7天”快捷填写，格式 <code>YYYY-MM-DD</code>。点日期旁边的 ▾ 打开日历，红色的日子还有数据没下载到。</li>
         <li><b>已下载完整的也重新下载</b>：不勾选时，文件夹里已经完整的文件自动跳过，只下缺少的和不完整的；勾选后全部重新下载。</li>
         <li><b>全场下载完自动监控</b>：勾选后，一个场当天全部下完才监控一次，详见<a href="#auto-monitor">自动监控</a>。</li>
@@ -365,7 +365,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.21 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.23 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 

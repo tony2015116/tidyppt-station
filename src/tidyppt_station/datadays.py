@@ -24,7 +24,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import batches, runlog, runstats, settings
+from . import batches, groups, runlog, runstats, settings
 from .runstats import DOWNLOAD, MONITOR
 
 STATES = ("ok", "part", "miss")
@@ -118,7 +118,7 @@ def _expected(farm: str, config, s: dict, files: runstats._Files) -> dict[tuple[
                 except ValueError:
                     continue
                 end = min(end or "9999", until.isoformat())
-            for station in runlog.expand(locations, config.groups):
+            for station in runlog.expand(locations, groups.for_site(site, config, s)):
                 out.setdefault((site, station), []).append((batch, starts.get(batch, ""), end, task.get("time", "")))
     if not out:
         for site in settings.sites_of(farm, [p.name for p in config.profiles], s) or [farm]:

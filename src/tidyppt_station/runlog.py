@@ -106,7 +106,7 @@ def expand(locations: str, groups: dict) -> list[str]:
 def tasks_now(config, s: dict) -> list[dict]:
     """The daily tasks that run (paused ones do not), with the stations of each site; "batches"
     ({batch: the same}) only when they are not simply the task."""
-    from . import batches
+    from . import batches, groups
 
     out = []
     for task in config.schedules:
@@ -115,7 +115,7 @@ def tasks_now(config, s: dict) -> list[dict]:
         sites: dict[str, list[str]] = {}
         parts: dict[str, dict[str, list[str]]] = {}
         for batch, site, locations in batches.rows_of(task):
-            stations = expand(locations, config.groups)
+            stations = expand(locations, groups.for_site(site, config, s))
             for found in (sites, parts.setdefault(batch, {})):
                 found[site] = list(dict.fromkeys(found.get(site, []) + stations))
         out.append({"name": task["name"], "time": task.get("time", ""),

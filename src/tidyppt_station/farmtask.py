@@ -23,7 +23,7 @@ import sys
 from contextlib import nullcontext
 from pathlib import Path
 
-from . import fill, runlog, settings
+from . import fill, groups, runlog, settings
 from .scale import px
 
 FARM_ARG = "--farm-task"
@@ -72,7 +72,7 @@ def check_entry(entry: dict, config) -> None:
         if not site["locations"]:
             raise ValueError(f"请填写站点“{site['profile']}”的测定站或分组。")
         try:
-            stations = parse_locations(site["locations"], config.groups)
+            stations = parse_locations(site["locations"], groups.for_site(site["profile"], config))
         except ValueError as error:
             raise ValueError(f"站点“{site['profile']}”：{error}") from error
         for station in stations:
@@ -150,7 +150,7 @@ def run(argv: list[str], tried: int = 0) -> int:
                 log("错误：还没有设置数据文件夹。")
                 return 2
             config.active_profile = name
-            config.locations = _usable(rows, config.groups, log, totals)
+            config.locations = _usable(rows, groups.for_site(name, config, s), log, totals)
             if not config.locations:
                 continue
             config.download_path = str(settings.raw_folder(root, name, s))
@@ -215,14 +215,14 @@ def run(argv: list[str], tried: int = 0) -> int:
     return code or result
 
 
-def _usable(rows: list[dict], groups: dict, log, totals: dict) -> str:
+def _usable(rows: list[dict], known: dict, log, totals: dict) -> str:
     """The stations of all batches of a site; one that cannot be read does not stop the others."""
     from tidypptsdd.downloader import parse_locations
 
     good = []
     for row in rows:
         try:
-            parse_locations(row["locations"], groups)
+            parse_locations(row["locations"], known)
             good.append(row["locations"])
         except ValueError as error:
             log(f"✗ 站点“{row['profile']}”没有下载：{error}" if len(rows) == 1 else
@@ -236,7 +236,7 @@ def _record(entry: dict, farm: str, config, s: dict, root, start: str, end: str,
     from tidypptsdd.downloader import date_range
 
     sites = {site: (settings.raw_folder(root or "", site, s),
-                    list(dict.fromkeys(st for row in rows for st in runlog.expand(row["locations"], config.groups))))
+                    list(dict.fromkeys(st for row in rows for st in runlog.expand(row["locations"], groups.for_site(site, config, s)))))
              for site, rows in by_site(entry["sites"]).items()}
     return runlog.Download("重试" if tried else "定时", entry["name"], farm, sites, date_range(start, end))
 
@@ -275,17 +275,20 @@ class SiteRows:
             if site is None:
                 site = {"profile": given["profile"], "rows": []}
                 self.sites.append(site)
-            site["rows"].append(self.new_row(given.get("batch", ""), given.get("locations", "")))
+            site["rows"].append(self.new_row(site, given.get("batch", ""), given.get("locations", "")))
         self.draw()
 
-    def new_row(self, batch: str = "", locations: str = "") -> dict:
-        """The batch is called as its first station or group until it is given another name."""
+    def new_row(self, site: dict, batch: str = "", locations: str = "") -> dict:
+        """The batch is called as its first station or group until it is given another name. 2栋 of
+        a second site is 二区2栋: batches of the same name are one batch."""
         tk = self.app.tk
         row = {"batch": tk.StringVar(value=batch), "var": tk.StringVar(value=locations), "was": batch, "auto": ""}
 
         def name(*_):
             if row["batch"].get().strip() in ("", row["auto"]):
-                row["auto"] = first_of(row["var"].get())
+                name = first_of(row["var"].get())
+                taken = {other["batch"].get().strip() for s in self.sites if s is not site for other in s["rows"]}
+                row["auto"] = site["profile"] + name if name and name in taken else name
                 row["batch"].set(row["auto"])
 
         row["var"].trace_add("write", name)
@@ -307,7 +310,7 @@ class SiteRows:
             self.draw()
 
     def add(self, site: dict):
-        site["rows"].append(self.new_row())
+        site["rows"].append(self.new_row(site))
         self.draw()
 
     def remove(self, site: dict, row: dict):
@@ -358,7 +361,7 @@ class SiteRows:
         from tidypptsdd.downloader import parse_locations
         from tidypptsdd.gui import station_summary
 
-        ttk, f, groups = self.app.ttk, self.table, self.app.config.groups
+        ttk, f = self.app.ttk, self.table
         ttk.Entry(f, textvariable=row["batch"], width=14).grid(row=r, column=1, sticky="w", padx=(8, 0), pady=(6, 0))
         ttk.Combobox(f, textvariable=row["var"], values=self.app.groups_of(site["profile"])).grid(
             row=r, column=2, sticky="ew", padx=(8, 0), pady=(6, 0))
@@ -371,7 +374,8 @@ class SiteRows:
             def update(*_):
                 text = row["var"].get().strip()
                 try:
-                    hint.set(station_summary(parse_locations(text, groups)) if text else "请填写测定站编号或分组")
+                    hint.set(station_summary(parse_locations(
+                        text, groups.for_site(site["profile"], self.app.config, self.app.station))) if text else "请填写测定站编号或分组")
                 except ValueError as error:
                     hint.set(f"⚠ {error}")
 
@@ -525,8 +529,18 @@ def schedule_dialog_class():
             self.hidden: list = []
             self.v["profile"].trace_add("write", lambda *_: self.offer_groups())
 
+        @property
+        def config(self):
+            """tidypptsdd's window reads config.groups: here those of the task's site."""
+            return self.site_config
+
+        @config.setter
+        def config(self, config):
+            self.site_config = groups.SiteConfig(config, lambda: self.v["profile"].get().strip())
+
         def offer_groups(self):
             self.locations_box.configure(values=self.app.groups_of(self.v["profile"].get().strip()))
+            self.preview()
 
         def fill(self, status):
             super().fill(status)
@@ -606,7 +620,7 @@ def schedule_dialog_class():
                                  entry.get("browser", "edge"))
                 if entry.get("paused"):  # stays paused
                     new["paused"] = entry["paused"]
-                check_entry(new, self.config)
+                check_entry(new, self.app.config)
                 register(new)
                 if name != old:
                     schedule.unschedule(old)

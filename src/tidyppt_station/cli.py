@@ -21,7 +21,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from ._version import __version__
-from . import fill, notify, results, retry, runlog, settings
+from . import fill, groups, notify, results, retry, runlog, settings
 
 
 def _monitor(farm: str | None, site: str | None, config_file: str | None, log_name: str | None,
@@ -183,7 +183,7 @@ def _record(args, config, task: str, tried: int):
     site = args.profile or config.active_profile
     s = settings.load()
     start = args.start or _day(args)
-    stations = runlog.expand(args.locations or config.locations, config.groups)
+    stations = runlog.expand(args.locations or config.locations, groups.for_site(site, config, s))
     return runlog.Download("重试" if tried else "定时" if task else "手动", task, settings.farm_of(site, s),
                            {site: (args.out or config.download_path, stations)},
                            date_range(start, args.end or start))

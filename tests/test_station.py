@@ -792,7 +792,7 @@ def test_farm_task_checks_its_batches():
 
     from tidyppt_station import farmtask
 
-    config = SimpleNamespace(groups={}, profile=lambda name: SimpleNamespace(remembers_password=True))
+    config = SimpleNamespace(profiles=[], groups={}, profile=lambda name: SimpleNamespace(remembers_password=True))
     rows = [{"profile": "一场", "batch": "b1", "locations": "101-103"}, {"profile": "西区", "batch": "b1", "locations": "101"}]
     farmtask.check_entry(farmtask.make_entry("全场", "07:30", "一场", rows, "edge"), config)   # two sites: two stations
     rows.append({"profile": "一场", "batch": "b2", "locations": "103"})
