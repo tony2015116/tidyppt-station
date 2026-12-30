@@ -105,13 +105,12 @@ class ResultView:
         self.days = daily.Days(app, bar, place, inside, self.explain)
 
     def explain(self) -> None:
-        """The whole text of the row that is chosen, or of the cell in 采食头数."""
+        """The whole text of the row that is chosen, or of the cell in 采食头数 or 体重中位数."""
         if not hasattr(self, "days"):       # the pages are being made
             return
         words = self.days.words()
         if words is not None:
-            picked = self.days.page == "采食头数" and self.days.heads.chosen
-            self.detail.configure(text=words, foreground=theme.C["text" if picked else "muted"])
+            self.detail.configure(text=words, foreground=theme.C["text" if self.days.picked() else "muted"])
             return
         chosen = self.tree.selection()
         if chosen:

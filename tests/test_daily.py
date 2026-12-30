@@ -28,7 +28,7 @@ def monitor(tests=None):
         _monitor._set_periods(win, _monitor._periods(tests, None))
     return SimpleNamespace(stations=_monitor._station_table(raw, win, 1.5), visits=_monitor._window_visits(raw, win),
                            houses=_monitor._house_table(raw, win, None, 2),
-                           settings={"house_width": None, "station_width": 2, "end_date": win.end})
+                           settings={"house_width": None, "station_width": 2, "iqr_k": 1.5, "end_date": win.end})
 
 
 def test_the_numbers_of_stations_houses_and_the_farm():
@@ -97,7 +97,9 @@ def summary(houses=3, stations=24, days=75):
             "pigs": 950, "feed": 2.31, "report": "x", "folder": "x", "daily": {"days": kept, "farm": total, "houses": [
                 {"name": str(h + 1), "days": total, "stations": [
                     {"name": name, "days": [[p, None if p is None else 2.4 * p, 2.3 if p else None]
-                                            for p in (pigs(i, n) for n in range(days))]}
+                                            for p in (pigs(i, n) for n in range(days))],
+                     "weights": [None if (i, n) == (5, 0) else [None if (i, n) == (6, 0) else 100.0 + i - n, 14, 150, 9, n % 2 or 8 * ((i, n) == (6, 0))]
+                                 for n in range(days)]}
                     for i, name in enumerate(group)]} for h, group in enumerate(names)]}}
 
 
@@ -141,6 +143,17 @@ def test_the_pages(appdata):
             out["low"] = str(view.detail.cget("text"))
             heads.click(at(5))
             out["miss"] = str(view.detail.cget("text"))
+            days.set_days(14)
+            days.choose("体重中位数")
+            pages(app)
+            heavy = days.weights
+            out["about"] = str(view.detail.cget("text"))
+            out["weights"], out["legend"] = words(heavy), [days.legend.itemcget(i, "text") for i in days.legend.find_all()
+                                                           if days.legend.type(i) == "text"]
+            for i, name in ((1, "w102"), (5, "w106"), (6, "w107")):
+                heavy.click(at(i))
+                out[name] = str(view.detail.cget("text"))
+            days.choose("采食头数")
             days.set_days(0)
             app.set_zoom(1.25)
             app.look.set("dark")
@@ -179,6 +192,10 @@ def test_the_pages(appdata):
     assert "24 台　12-28：正常 10 台，偏少 5 台，偏多 4 台，没有猪采食 4 台，缺数据 1 台" in out["heads"]
     assert out["low"] == "测定站 102，12-28：11 头采食，偏少（正常 12~15 头）；采食总量 26.4 kg，日均采食量 2.30 kg/头。"
     assert out["miss"] == "测定站 106，12-28：这一天的数据没有下载到。"
+    assert "已处理" in out["about"] and out["legend"] == ["轻 87.0", "123.0 kg 重"]
+    assert "24 台　12-28：各站 100.0~123.0 kg" in out["weights"] and {"101.0", "缺", "异常"} <= set(out["weights"])
+    assert out["w102"] == "测定站 102，12-28：体重中位数 101.0 kg（14 头猪）；称重 150 次，剔除异常 9 次。"
+    assert out["w106"].endswith("没有下载到。") and "请检查体重秤" in out["w107"]
     assert out["all"] == 75
     assert {"全场", "3 栋", "71/72", "2,200.5", "950", "2.31"} <= set(out["feed"])
     first, now, scrolled = out["stays"]

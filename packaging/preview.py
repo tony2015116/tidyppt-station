@@ -1,5 +1,5 @@
 """The pictures of the window in docs/img, with sample data and a real monitor run
-(Linux: for m in alerts clear download calendar monitor heads feed stats days settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
+(Linux: for m in alerts clear download calendar monitor heads weights feed stats days settings schedule farm tasks groups starts export update; do xvfb-run -s "-screen 0 1200x900x24" python packaging/preview.py $m; done)."""
 import datetime as dt, os, shutil, subprocess, sys, webbrowser
 DARK = "dark" in sys.argv[2:]     # python packaging/preview.py stats dark -> stats-dark.png
 from pathlib import Path
@@ -65,7 +65,7 @@ if mode == "monitor":        # some trouble on the last day, so that there are a
     rows = [r for r in rows if not (r in today and r[2] == absent) and not (r[3] == other and f"{last} 09" < r[4] < f"{last} 24")]
     file.write_text("\n".join([head, *(",".join(r) for r in rows)]) + "\n", encoding="utf-8")
 OUT = Path(os.environ.get("PREVIEW_OUT", "docs/img"))
-NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts", "clear": "alerts-clear", "days": "stats-days", "heads": "monitor-heads", "feed": "monitor-feed"}
+NAMES = {"schedule": "schedule-add", "farm": "farm-task-add", "tasks": "farm-task-list", "starts": "batch-starts", "clear": "alerts-clear", "days": "stats-days", "heads": "monitor-heads", "weights": "monitor-weights", "feed": "monitor-feed"}
 
 
 def shot(app, window):
@@ -156,7 +156,9 @@ def daily_numbers():
             for n in range(30):
                 pigs, each = odd.get((name, n), usual - (rnd.random() < 0.1)), 2.3 - 0.02 * n + rnd.gauss(0, 0.08)
                 cells.append([pigs, None if pigs is None else pigs * each * 1.02, each if pigs else None])
-            stations.append({"name": name, "days": cells})
+            start = {"1": 96, "2": 84, "3": 61}[h] + rnd.gauss(0, 3)
+            stations.append({"name": name, "days": cells, "weights": [
+                [round(start - 0.9 * n + rnd.gauss(0, 0.3), 2), c[0], c[0] * 11, 9, 0] if c[0] else None for n, c in enumerate(cells)]})
         houses.append({"name": h, "stations": stations, "days": [total([s["days"][n] for s in stations]) for n in range(30)]})
     farm = [total([s["days"][n] for h in houses for s in h["stations"]]) for n in range(30)]
     alerts = [["严重", "新", "212", "", "全天没有访问", ""], ["警告", "新", "104", "13918", "低采食", ""]]
@@ -182,15 +184,15 @@ def ready(app):
         app.tabs.select(gui.STATS); r.after(1500, shot, app, r)
     elif mode == "days":
         app.tabs.select(gui.STATS); app.stats.set_mode("data"); r.after(2500, shot, app, r)
-    elif mode in ("heads", "feed"):
+    elif mode in ("heads", "weights", "feed"):
         for site in ("一场", "一场-西区"):
             settings.mark_downloaded(site)
         app.monitor.v_days.set("30"); app.monitor.toggle_settings()
         app.tabs.select(gui.MONITOR); app.monitor.show_farm("一场"); r.update()
         days = app.monitor.results.days
-        days.choose("采食头数" if mode == "heads" else "采食量汇总"); r.update()
-        if mode == "heads":
-            days.heads.chosen = ("104", days.found["days"][0]); days.draw(again=True); days.explain()
+        days.choose({"heads": "采食头数", "weights": "体重中位数", "feed": "采食量汇总"}[mode]); r.update()
+        if mode != "feed":
+            days.boards[days.page].chosen = ("104", days.found["days"][0]); days.draw(again=True); days.explain()
         r.after(900, shot, app, r)
     elif mode == "monitor":
         for site in ("一场", "一场-西区"):
@@ -257,7 +259,7 @@ def ready(app):
 
 if mode == "clear":
     gui.alertlog.count = lambda site, days=None: (0, 0) if days else (61, 30)
-if mode in ("heads", "feed"):
+if mode in ("heads", "weights", "feed"):
     daily_numbers()
 if mode in ("alerts", "clear"):
     alert_history()

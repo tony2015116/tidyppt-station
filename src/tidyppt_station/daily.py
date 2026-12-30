@@ -1,20 +1,24 @@
-"""采食头数 and 采食量汇总 under 监控结果: for each day of the monitor how many pigs ate at each
-station, and the feed of each house and of the whole farm.
+"""采食头数, 体重中位数 and 采食量汇总 under 监控结果: for each day of the monitor how many pigs ate at
+each station and what they weigh, and the feed of each house and of the whole farm.
 
-numbers() takes them from what the monitor found; Heads and Feed draw them."""
+numbers() takes them from what the monitor found; Heads, Weights and Feed draw them."""
 
 from __future__ import annotations
 
-from . import theme
+from . import theme, weights
 from .statspage import DayCells
 
 LOW, HIGH = 12, 15          # so many pigs at a station are right
 NOT_IN_TEST = -1            # as the number of pigs: the station was not in test on that day
-STATES = {"ok": ("day_empty", f"正常 {LOW}~{HIGH} 头"), "low": ("day_part", f"偏少 <{LOW} 头"),
-          "high": ("day_late", f"偏多 >{HIGH} 头"), "zero": ("day_fail", "没有猪采食"), "miss": ("day_none", "缺数据")}
+STATES = {"ok": ("day_empty", f"正常 {LOW}~{HIGH}"), "low": ("day_part", f"偏少 <{LOW}"),
+          "high": ("day_late", f"偏多 >{HIGH}"), "zero": ("day_fail", "没有猪采食"), "miss": ("day_none", "缺数据")}
 INK = {"ok": "text", "low": "#1F2321", "high": "#FFFFFF", "zero": "#FFFFFF", "miss": "muted"}
 WORDS = {"ok": "正常", "low": "偏少", "high": "偏多", "zero": "没有猪采食", "miss": "缺数据"}
 ABOUT = "采食头数 = 当天读到耳标的猪数，同一头猪只算一次。日均采食量 = 读到耳标的采食 ÷ 采食头数（每头每天）。总量含没读到耳标的采食。"
+
+
+ABOUT_WEIGHTS = "每头猪先取当天的体重中位数，再取全站的中位数。异常体重已处理，没读到耳标的不算。点一格看详情。"
+SHADES = 8                  # steps from light to heavy: colours that mean nothing elsewhere
 
 
 def state(pigs: int | None) -> str:
@@ -30,7 +34,8 @@ def numbers(monitor, not_downloaded=None) -> dict:
     """{"days": the latest first, "houses": [{"name", "stations", "days"}], "farm": days}. The days
     of a station are [pigs, kg, kg per pig], those of a house and of the farm [stations with
     data, stations in test, pigs, kg, kg per pig], or None when no station was in test. pigs is None
-    when the file of the day is missing: not_downloaded(station, day), as for run_zh()."""
+    when the file of the day is missing: not_downloaded(station, day), as for run_zh().
+    A station also has "weights": for each day None or a list of weights.medians()."""
     from tidypptsdm._monitor import _house_of
 
     stations, visits = monitor.stations, monitor.visits
@@ -47,6 +52,7 @@ def numbers(monitor, not_downloaded=None) -> dict:
         gone = not seen and not_downloaded is not None and not_downloaded(str(name), day)
         row[at[day]] = [None, None, None] if gone else [int(n), round(float(kg), 3), _number(each)]
 
+    kilos = weights.medians(visits, monitor.settings["iqr_k"])
     names = stations["location"].drop_duplicates()
     houses: dict[str, list[str]] = {}
     for name, house in zip(names, house_of(names)):
@@ -69,7 +75,9 @@ def numbers(monitor, not_downloaded=None) -> dict:
 
     return {"days": days, "farm": totals(known, list(cells)), "houses": [
         {"name": house, "days": totals(known[known["house"] == house], members),
-         "stations": [{"name": name, "days": cells[name]} for name in members]} for house, members in houses.items()]}
+         "stations": [{"name": name, "days": cells[name], "weights": [
+             None if cell[0] == NOT_IN_TEST else kilos.get((name, day)) for day, cell in zip(days, cells[name])]}
+                      for name in members]} for house, members in houses.items()]}
 
 
 def _number(value) -> float | None:
@@ -136,8 +144,14 @@ class Board(DayCells):
                                 width=max(1, round(self.scale)), **options)
 
 
-class Heads(Board):
-    """采食头数: a block for each house, with a column for each station and a row for each day."""
+def mix(a: str, b: str, share: float) -> str:
+    """The colour between a and b."""
+    parts = ((int(a[i:i + 2], 16), int(b[i:i + 2], 16)) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(x + (y - x) * share):02X}" for x, y in parts)
+
+
+class Heat(Board):
+    """A block for each house, with a column for each station and a row for each day."""
 
     ACROSS, LEFT, ROW = 24, 52, 21         # stations side by side; a house with more has two blocks
 
@@ -160,12 +174,9 @@ class Heads(Board):
         self.step_x = step = (width - self.LEFT - 4) / self.ACROSS
         for house in self.found["houses"]:
             stations = house["stations"]
-            now = [state(s["days"][0][0]) for s in stations]
             heading = self.text(0, y + 11, house_name(house["name"]), "title")
             self.text(max(self.LEFT, self.canvas.bbox(heading)[2] / self.scale + 12), y + 11,
-                      f"{len(stations)} 台　{days[0][5:]}：" + ("，".join(
-                          f"{word} {now.count(key)} 台" for key, word in WORDS.items() if now.count(key)) or "不在测定期"),
-                      color="muted")
+                      f"{len(stations)} 台　{days[0][5:]}：{self.heading(stations)}", color="muted")
             y += 24
             for first in range(0, len(stations), self.ACROSS):
                 part = stations[first:first + self.ACROSS]
@@ -183,17 +194,31 @@ class Heads(Board):
                 y += 12
         return width, y
 
+    def heading(self, stations: list[dict]) -> str:
+        """The latest day of a house in words."""
+        raise NotImplementedError
+
+    def look(self, station: dict, j: int) -> tuple[str, str, str, str] | None:
+        """The colour, text, colour of the text and font of a station's day; None: nothing there."""
+        raise NotImplementedError
+
     def cell(self, station: dict, j: int, day: str, x: float, y: float, step: float):
-        pigs = station["days"][j][0]
-        kind = state(pigs)
-        if not kind:
+        look = self.look(station, j)
+        if not look:
             return
+        fill, text, ink, font = look
         if self.chosen == (station["name"], day):
             self.pill(x - 0.5, y - 1, x + step + 0.5, y + self.ROW + 1, "text", 5)
-        self.pill(x + 1, y + 1, x + step - 1, y + self.ROW - 1, STATES[kind][0], 3)
-        self.canvas.create_text((x + step / 2) * self.scale, (y + self.ROW / 2) * self.scale,
-                                text="缺" if pigs is None else pigs, fill=theme.C.get(INK[kind], INK[kind]),
-                                font=self.fonts["text" if kind in ("ok", "miss") else "bold"])
+        self.pill(x + 1, y + 1, x + step - 1, y + self.ROW - 1, fill, 3)
+        self.canvas.create_text((x + step / 2) * self.scale, (y + self.ROW / 2) * self.scale, text=text,
+                                fill=theme.C.get(ink, ink), font=self.fonts[font])
+
+    def pill(self, x0, y0, x1, y1, color: str, radius: float = 4):
+        if color in theme.C:
+            super().pill(x0, y0, x1, y1, color, radius)
+            return
+        w, h = (max(1, round(b * self.scale) - round(a * self.scale)) for a, b in ((x0, x1), (y0, y1)))
+        self.image(x0, y0, theme.rounded, w, h, radius * self.scale, color, theme.C["page"])
 
     def cell_at(self, event):
         """The station and the number of the day under the mouse."""
@@ -201,7 +226,7 @@ class Heads(Board):
         for top, part in self.blocks:
             i, j = int(x // self.step_x), int((y - top) // self.ROW)
             if 0 <= j < len(self.days) and 0 <= i < len(part):
-                return (part[i], j) if state(part[i]["days"][j][0]) else None
+                return (part[i], j) if self.look(part[i], j) else None
         return None
 
     def click(self, event):
@@ -211,20 +236,92 @@ class Heads(Board):
         self.draw()
         self.on_pick()
 
-    def words(self) -> str:
-        """The chosen cell in words."""
+    def chosen_cell(self) -> tuple[str, dict, int] | None:
+        """The chosen cell: how to call it, its station and the number of its day."""
         if not self.chosen or not self.found:
-            return ""
+            return None
         name, day = self.chosen
         station = next(s for house in self.found["houses"] for s in house["stations"] if s["name"] == name)
-        pigs, kg, each = station["days"][self.found["days"].index(day)]
-        who, kind = f"测定站 {name}，{day[5:]}：", state(pigs)
+        return f"测定站 {name}，{day[5:]}：", station, self.found["days"].index(day)
+
+
+class Heads(Heat):
+    """采食头数."""
+
+    def heading(self, stations):
+        now = [state(s["days"][0][0]) for s in stations]
+        return "，".join(f"{word} {now.count(key)} 台" for key, word in WORDS.items() if now.count(key)) or "不在测定期"
+
+    def look(self, station, j):
+        pigs = station["days"][j][0]
+        kind = state(pigs)
+        return (STATES[kind][0], "缺" if pigs is None else str(pigs), INK[kind],
+                "text" if kind in ("ok", "miss") else "bold") if kind else None
+
+    def words(self) -> str:
+        """The chosen cell in words."""
+        if not (picked := self.chosen_cell()):
+            return ""
+        who, station, j = picked
+        pigs, kg, each = station["days"][j]
+        kind = state(pigs)
         if kind == "miss":
             return who + "这一天的数据没有下载到。"
         if kind == "zero":
             return who + "没有猪采食" + (f"；没读到耳标的采食 {kg:.1f} kg。" if kg else "。")
         usual = "" if kind == "ok" else f"（正常 {LOW}~{HIGH} 头）"
         return f"{who}{pigs} 头采食，{WORDS[kind]}{usual}；采食总量 {kg:.1f} kg，日均采食量 {each:.2f} kg/头。"
+
+
+class Weights(Heat):
+    """体重中位数: the darker (in the dark look: the brighter) the heavier, from the lightest to the
+    heaviest of the days that are shown. It is no judgement, so it has no colour of an alert."""
+
+    LIGHT, DARK = ("#F0EDF9", "#5A459F"), ("#2F2B45", "#B9ACF2")
+
+    def range(self) -> tuple[float, float] | None:
+        """The lightest and the heaviest median that is shown."""
+        shown = [w[0] for house in (self.found or {"houses": []})["houses"] for s in house["stations"]
+                 for w in s.get("weights", [])[:self.count] if w and w[0] is not None]
+        return (min(shown), max(shown)) if shown else None
+
+    def shade(self, step: int) -> str:
+        return mix(*(self.DARK if theme.is_dark() else self.LIGHT), step / (SHADES - 1))
+
+    def paint(self, width):
+        self.ends = self.range()
+        return super().paint(width)
+
+    def heading(self, stations):
+        now = [w[0] for s in stations if (w := s["weights"][0]) and w[0] is not None]
+        return f"各站 {min(now):.1f}~{max(now):.1f} kg" if now else "没有体重"
+
+    def look(self, station, j):
+        pigs, found = station["days"][j][0], station["weights"][j]
+        if pigs == NOT_IN_TEST:
+            return None
+        if not found or found[0] is None:
+            return "day_none", "缺" if pigs is None else "异常" if found else "–", "muted", "small"
+        low, high = self.ends
+        share = (found[0] - low) / (high - low) if high > low else 0.5
+        step = min(SHADES - 1, int(share * SHADES))
+        dark = theme.is_dark()
+        return self.shade(step), f"{found[0]:.1f}", ("#1F2321" if step < 4 else "#FFFFFF") if not dark else (
+            "#E6E9EC" if step < 4 else "#15181A"), "text"
+
+    def words(self) -> str:
+        """The chosen cell in words."""
+        if not (picked := self.chosen_cell()):
+            return ""
+        who, station, j = picked
+        found = station["weights"][j]
+        if not found:
+            return who + ("这一天的数据没有下载到。" if station["days"][j][0] is None else "没有体重记录。")
+        kg, pigs, weighed, wrong, replaced = found
+        if kg is None:
+            return f"{who}{pigs} 头猪中有 {replaced} 头的体重和前后几天差 15% 以上，不显示中位数。请检查体重秤。"
+        return (f"{who}体重中位数 {kg:.1f} kg（{pigs} 头猪）；称重 {weighed} 次，剔除异常 {wrong} 次"
+                + (f"，其中 {replaced} 头猪全天异常，用它前后几天的体重代替。" if replaced else "。"))
 
 
 class Feed(Board):
@@ -315,10 +412,10 @@ class Feed(Board):
 
 
 class Days:
-    """The buttons 警报 / 采食头数 / 采食量汇总 under 监控结果, and the last two pages.
+    """The buttons 警报 / 采食头数 / 体重中位数 / 采食量汇总 under 监控结果, and the last three pages.
     detail: the line below, which says what is chosen."""
 
-    PAGES = ("警报", "采食头数", "采食量汇总")
+    PAGES = ("警报", "采食头数", "体重中位数", "采食量汇总")
     LEGEND = 11
 
     def __init__(self, app, bar, place, alerts, explain):
@@ -337,18 +434,20 @@ class Days:
         for days in (7, 14, 0):
             self.range_buttons[days] = ttk.Button(self.ranges, command=lambda d=days: self.set_days(d))
         self.place = ttk.Frame(place)
-        self.heads, self.feed = Heads(self._frame(), self.explain), Feed(self._frame())
-        for board in (self.heads, self.feed):
+        self.heads, self.weights = Heads(self._frame(), self.explain), Weights(self._frame(), self.explain)
+        self.feed = Feed(self._frame())
+        self.boards = dict(zip(self.PAGES[1:], (self.heads, self.weights, self.feed)))
+        for board in self.boards.values():
             frame = board.canvas.master
             down = ttk.Scrollbar(frame, command=board.canvas.yview)
             down.pack(side="right", fill="y", padx=(0, 3), pady=2)
             board.canvas.pack(fill="both", expand=True, padx=(16, 4))
-            if board is self.heads:
+            if board is not self.feed:
                 board.canvas.configure(yscrollcommand=down.set)
             else:
                 board.scroll(ttk.Scrollbar(frame, orient="horizontal"), down)
-        self.frames = {self.PAGES[0]: alerts, self.PAGES[1]: self.heads.canvas.master, self.PAGES[2]: self.feed.canvas.master}
-        self.none = ttk.Label(place, style="Muted.TLabel", text="再运行一次监控，这里就会显示每天的采食头数和采食量。")
+        self.frames = {self.PAGES[0]: alerts, **{name: board.canvas.master for name, board in self.boards.items()}}
+        self.none = ttk.Label(place, style="Muted.TLabel", text="")
         self.legend = tk.Canvas(bar, bg=theme.C["page"], highlightthickness=0, width=10, height=22)
         self.choose(self.page)
 
@@ -367,12 +466,18 @@ class Days:
         self.draw()
 
     def show(self, summary: dict | None) -> None:
-        """summary: as results.of_run() made it; one of before 0.3.20 has no daily numbers."""
+        """summary: as results.of_run() made it; one of before 0.3.20 has no daily numbers, one of
+        before 0.3.22 no weights."""
         self.found = summary.get("daily") if summary else None
         self.buttons["警报"].configure(text=f"警报 {len(summary['rows'])}" if summary else "警报")
-        self.none.configure(text="再运行一次监控，这里就会显示每天的采食头数和采食量。" if summary else
-                            "运行监控后，这里显示每天的采食头数和采食量。")
+        self.none.configure(text="再运行一次监控，这里就会显示每天的数字。" if summary else "运行监控后，这里显示每天的数字。")
         self.draw()
+
+    def has(self, page: str) -> bool:
+        """Whether there is something to show."""
+        if not self.found or not self.found["days"]:
+            return False
+        return page != "体重中位数" or all("weights" in s for house in self.found["houses"] for s in house["stations"])
 
     def draw(self, again: bool = False) -> None:
         """again: also when nothing changed, for another look or zoom."""
@@ -387,7 +492,7 @@ class Days:
             self.frames[self.page].pack(fill="both", expand=True)
             return
         self.place.pack(fill="both", expand=True)
-        if not self.found or not self.found["days"]:
+        if not self.has(self.page):
             self.none.place(relx=0.5, rely=0.4, anchor="center")
             return
         total = len(self.found["days"])
@@ -401,31 +506,47 @@ class Days:
         if offered:
             self.ranges.pack(side="left", fill="y")
         self.frames[self.page].pack(fill="both", expand=True)
-        board = self.heads if self.page == self.PAGES[1] else self.feed
+        board = self.boards[self.page]
         board.show(self.found, now or total)
         if again:
             board.draw()
-        if board is self.heads:
+        if board is not self.feed:
             self.draw_legend()
             self.legend.pack(side="right")
 
     def draw_legend(self) -> None:
-        canvas, board = self.legend, self.heads
+        canvas, size = self.legend, self.heads.scale
         canvas.delete("all")
-        size, x = board.scale, 0.0
         canvas.images = []          # Tk does not keep them
+        x = (self.legend_weights if self.page == "体重中位数" else self.legend_heads)(size)
+        canvas.configure(width=round(x), height=round(22 * size))
+
+    def _word(self, x: float, size: float, text: str) -> float:
+        item = self.legend.create_text(x, 11 * size, text=text, anchor="w", font=self.heads.fonts["small"], fill=theme.C["label"])
+        return self.legend.bbox(item)[2]
+
+    def legend_heads(self, size: float) -> float:
+        canvas, x, n = self.legend, 0.0, round(self.LEGEND * size)
         for color, text in STATES.values():
-            n = round(self.LEGEND * size)
             canvas.images.append(theme.rounded(canvas, n, n, 3 * size, theme.C[color], theme.C["page"]))
             canvas.create_image(round(x), round(11 * size), image=canvas.images[-1], anchor="w")
-            item = canvas.create_text(x + 15 * size, 11 * size, text=text, anchor="w", font=board.fonts["small"],
-                                      fill=theme.C["label"])
-            x = canvas.bbox(item)[2] + 12 * size
-        canvas.configure(width=round(x - 10 * size), height=round(22 * size))
+            x = self._word(x + 15 * size, size, text) + 12 * size
+        return x - 10 * size
+
+    def legend_weights(self, size: float) -> float:
+        ends = self.weights.range()
+        if not ends:
+            return 1
+        x = self._word(0, size, f"轻 {ends[0]:.1f}") + 8 * size
+        for step in range(SHADES):
+            self.legend.create_rectangle(round(x), round(5 * size), round(x + 14 * size), round(17 * size), width=0,
+                                         fill=self.weights.shade(step))
+            x += 14 * size
+        return self._word(x + 8 * size, size, f"{ends[1]:.1f} kg 重") + 2 * size
 
     def resize(self) -> None:
         """After a zoom."""
-        for board in (self.heads, self.feed):
+        for board in self.boards.values():
             board.resize()
         self.place.update_idletasks()
         self.draw(again=True)
@@ -434,6 +555,14 @@ class Days:
         """The line below; None: the page 警报 has its own."""
         if self.page == self.PAGES[0]:
             return None
-        if not self.found:
+        if not self.has(self.page):
             return ""
-        return ABOUT if self.page == self.PAGES[2] else self.heads.words() or "点一格，看这台测定站当天的采食总量和日均采食量。"
+        if self.page == "采食量汇总":
+            return ABOUT
+        return self.boards[self.page].words() or (
+            ABOUT_WEIGHTS if self.page == "体重中位数" else "点一格，看这台测定站当天的采食总量和日均采食量。")
+
+    def picked(self) -> bool:
+        """Whether words() is about a cell."""
+        board = self.boards.get(self.page)
+        return isinstance(board, Heat) and bool(board.chosen)
