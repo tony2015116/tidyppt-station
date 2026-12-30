@@ -566,7 +566,7 @@ def schedule_dialog_class():
                 self.moved(old, None)
 
         def moved(self, old: dict, new: dict | None, came_from: dict | None = None):
-            """The 开始测定日期 follow the batches of a task."""
+            """The 测定日期 follow the batches of a task."""
             if batches.follow(old, new, self.app.station, came_from):
                 settings.save(self.app.station)
             self.app.monitor.show_farm()

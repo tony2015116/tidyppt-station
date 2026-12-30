@@ -32,13 +32,16 @@ Config(profiles=[Profile(name="一场", url="http://192.168.1.10", username="adm
        active_profile="一场", groups=GROUPS,
        locations="batch1", download_path=str(data), headless=True, schedules=SCHEDULES if mode != "farm" else [],
        alert_schedules=[{"name": "系统关注-一场", "minutes": 10, "profile": "一场", "browser": "edge"}]).save()
+ENDS = {}
 STARTS = {"batch1": TODAY - dt.timedelta(days=36), "batch2": TODAY - dt.timedelta(days=11)}
 if mode == "starts":
     STARTS = {f"一场全场/{batch}": day for batch, day in STARTS.items()}
+    ENDS = {"一场全场/batch1": TODAY - dt.timedelta(days=2)}
 if mode in ("monitor", "export"):     # the sample data are from 2024
     STARTS = {"batch1": dt.date(2024, 5, 21), "batch2": dt.date(2024, 5, 24)}
 settings.save({**settings.load(), "look": "dark" if DARK else "light", "farms": {"一场-西区": "一场"},
-               "batch_starts": {name: day.isoformat() for name, day in STARTS.items()}})
+               "batch_starts": {name: day.isoformat() for name, day in STARTS.items()},
+               "batch_ends": {name: day.isoformat() for name, day in ENDS.items()}})
 from tidypptsdm.datasets import write_example
 write_example(data / "一场" / "原始数据" / "NonEmptyCSVs" / "101", "nedap")
 if mode == "monitor":        # some trouble on the last day, so that there are alerts
