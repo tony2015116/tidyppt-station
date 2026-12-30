@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import batches, settings
+from . import batches, groups, settings
 from .datepick import date_field
 from .scale import px
 
@@ -27,9 +27,9 @@ def farm_batches(farm: str, config, s: dict) -> tuple[list, list[str]]:
 
     starts, ends = (batches.of_farm(farm, config.schedules, s, key) for key in (batches.KEY, batches.ENDS))
     out, problems = [], []
-    for name, locations in batches.tasks_of(farm, config.schedules, s).items():
+    for name in batches.tasks_of(farm, config.schedules, s):
         try:
-            out.append(Batch(name, batches.stations_of(locations, config.groups), starts.get(name, ""),
+            out.append(Batch(name, batches.stations_of(name, farm, config, s), starts.get(name, ""),
                              ends.get(name, "")))
         except ValueError as error:
             problems.append(f"⚠ 批次“{name}”的测定站没有用上：{error}")
@@ -45,7 +45,7 @@ class ExportDialog:
         from tidypptsdd.gui import station_summary
 
         tk, ttk = app.tk, app.ttk
-        self.app, self.on_export = app, on_export
+        self.app, self.farm, self.on_export = app, farm, on_export
         self.batches, self.problems = farm_batches(farm, app.config, app.station)
         known = {station for batch in self.batches for station in batch.stations}
         others = sorted({station_of(f) for f in files} - known) if self.batches else []
@@ -135,8 +135,6 @@ class ExportDialog:
 
     def options(self) -> dict:
         """For export_zh(). ValueError says what to change."""
-        from tidypptsdd.downloader import parse_locations
-
         start, end = batches.parse_day(self.start.get()), batches.parse_day(self.end.get())
         if start and end and start > end:
             raise ValueError("开始日期在结束日期之后。")
@@ -146,9 +144,10 @@ class ExportDialog:
         if self.chosen and not chosen:
             raise ValueError("请至少勾选一个批次。")
         typed = self.stations.get().strip()
+        sites = settings.sites_of(self.farm, self.app.profile_names(), self.app.station)
         return {"start": start, "end": end, "batches": self.batches,
                 "only": None if len(chosen) == len(self.chosen) else chosen,
-                "stations": parse_locations(typed, self.app.config.groups) if typed else None,
+                "stations": groups.stations(typed, sites, self.app.config, self.app.station) if typed else None,
                 "visits": self.visits.get(), "days": self.days.get(), "split": self.split.get(),
                 "tags": self.tags.get()}
 

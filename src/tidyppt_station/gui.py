@@ -26,11 +26,12 @@ from pathlib import Path
 
 from tidypptsdd import gui as sdd_gui
 from tidypptsdd.config import Config
+from tidypptsdd.gui import station_summary
 from tidypptsdd.downloader import date_range, parse_locations, plan_download
 from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
-from . import (alertlog, alerttasks, batches, export, guide, later, notify, results, runlog, runstats, scale,
+from . import (alertlog, alerttasks, batches, export, groups, guide, later, notify, results, runlog, runstats, scale,
                settings, theme, update)
 from .datepick import date_field
 from .progress import ProgressTable
@@ -1223,7 +1224,7 @@ class StationApp(sdd_gui.App):
         self.update_stations()
 
     def groups_of(self, site: str) -> list[str]:
-        return settings.groups_of(site, self.config.groups, self.profile_names(), self.station)
+        return groups.offered(site, self.config, self.station)
 
     def typed_locations(self) -> list[str]:
         return self.v["locations"].get().replace("，", ",").replace(",", " ").split()
@@ -1236,8 +1237,14 @@ class StationApp(sdd_gui.App):
             self.add_to_locations(name)
 
     def update_stations(self):
-        super().update_stations()
         chosen = self.typed_locations()
+        site = self.v["profile"].get().strip()
+        try:
+            text = (station_summary(parse_locations(" ".join(chosen), groups.for_site(site, self.config, self.station)))
+                    if chosen else "填写测定站编号（如 606, 607 或 601-610），或点上面的分组")
+        except ValueError as error:
+            text = f"⚠ {error}"
+        self.v["stations"].set(text)
         self.clear_button.configure(state="normal" if chosen else "disabled")
         for name, button in self.group_buttons.items():
             button.configure(style="PickOn.TButton" if name in chosen else "Pick.TButton",
@@ -1496,8 +1503,12 @@ class StationApp(sdd_gui.App):
     def checked_job(self, need_dates: bool = True):
         if not self.v["locations"].get().strip():
             raise ValueError("请先选测定站：点一下分组按钮，或填测定站编号。")
-        job, total = super().checked_job(need_dates)
-        site = self.v["profile"].get().strip()
+        site, before = self.v["profile"].get().strip(), self.config.active_profile
+        self.config.active_profile = site       # its groups count, also when its name was typed just now
+        try:
+            job, total = super().checked_job(need_dates)
+        finally:
+            self.config.active_profile = before
         if not site:
             raise ValueError("请先选择站点，或在“设置”页签新建：数据按站点所属的场存放。")
         job.download_path = self.site_folder(site)
@@ -1739,14 +1750,16 @@ class StationApp(sdd_gui.App):
 
 
 class GroupDialog(sdd_gui.GroupDialog):
-    """管理分组 with 归属站点: the site for which 数据下载 offers the group."""
+    """管理分组 with 归属站点: two sites can each have a group of the same name. A group is
+    (site, name) here, with "" for 所有站点."""
 
     ALL = "所有站点"
 
     def __init__(self, app: StationApp):
         self.owner = app.tk.StringVar(app.root, self.ALL)
-        self.saved = False
+        self.keys: list[tuple[str, str]] = []
         super().__init__(app)
+        self.listbox.configure(width=22)
         right = self.spec.master
         for widget in right.grid_slaves():
             if int(widget.grid_info()["row"]) >= 2:
@@ -1754,45 +1767,135 @@ class GroupDialog(sdd_gui.GroupDialog):
         app.ttk.Label(right, text="归属站点").grid(row=0, column=1, sticky="w", padx=(12, 0))
         app.ttk.Combobox(right, textvariable=self.owner, values=[self.ALL, *app.profile_names()], state="readonly",
                          width=14).grid(row=1, column=1, sticky="ew", padx=(12, 0), pady=(4, 10))
+        self.owner.trace_add("write", lambda *_: self.preview())
+        if self.keys:
+            self.select(next((key for key in self.keys if key[0] == app.v["profile"].get().strip()), self.keys[0]))
+        else:
+            self.new()
 
-    @property
-    def owners(self) -> dict[str, str]:
-        return self.app.station.setdefault("group_sites", {})
+    def site(self) -> str:
+        return "" if self.owner.get() == self.ALL else self.owner.get()
 
-    def show(self, name: str):
-        super().show(name)
-        site = self.owners.get(name)
-        self.owner.set(site if site in self.app.profile_names() else self.ALL)
+    def found(self) -> dict[tuple[str, str], str]:
+        """Every group, the sites in their order and 所有站点 last."""
+        shared, owned = groups.split(self.config, self.app.station)
+        order = [*self.app.profile_names(), ""]
+        return {(site, name): spec for site in order
+                for name, spec in sorted(({**owned, "": shared}).get(site, {}).items(), key=lambda g: g[0].casefold())}
+
+    def reload(self):
+        self.keys = list(self.found())
+        self.listbox.delete(0, "end")
+        for site, name in self.keys:
+            self.listbox.insert("end", f"{site or self.ALL} · {name}")
+
+    def select(self, key):
+        if key in self.keys:        # tidypptsdd's window selects by the name alone while it opens: not here
+            self.listbox.selection_clear(0, "end")
+            self.listbox.selection_set(self.keys.index(key))
+            self.listbox.see(self.keys.index(key))
+            self.show(key)
+
+    def on_select(self, _event=None):
+        if chosen := self.listbox.curselection():
+            self.show(self.keys[chosen[0]])
+
+    def show(self, key: tuple[str, str]):
+        self.editing = key
+        self.name.set(key[1])
+        self.spec.delete("1.0", "end")
+        self.spec.insert("1.0", self.found().get(key, ""))
+        self.owner.set(key[0] or self.ALL)
 
     def new(self):
         super().new()
         site = self.app.v["profile"].get().strip()
         self.owner.set(site if site in self.app.profile_names() else self.ALL)
 
-    def reload(self):
-        super().reload()
-        self.saved = True
+    def sites(self, site: str) -> list[str]:
+        """Where a group of this site is used."""
+        return [site] if site else self.app.profile_names()
+
+    def preview(self):
+        text = self.spec.get("1.0", "end").strip()
+        try:
+            self.summary.set(station_summary(groups.stations(text, self.sites(self.site()), self.config, self.app.station))
+                             if text else "例如：101,102,103 210-205")
+        except ValueError as error:
+            self.summary.set(f"⚠ {error}")
+
+    def put(self, found: dict[tuple[str, str], str], check: tuple[str, str] | None = None) -> bool:
+        """Save these groups. ValueError when the one to check cannot be read; False when the
+        person would rather keep them, because daily tasks could not run any more."""
+        from tkinter import messagebox
+
+        config, station = self.config, self.app.station
+        before = config.groups, station.get("site_groups"), station.get("group_sites")
+        broken = groups.unreadable(config, station)
+        kept = {site: x for site, x in groups.split(config, station)[1].items() if site not in self.app.profile_names()}
+
+        def back():
+            config.groups, station["site_groups"], station["group_sites"] = before
+
+        config.groups = {name: spec for (site, name), spec in found.items() if not site}
+        station["site_groups"] = kept
+        for (site, name), spec in found.items():
+            if site:
+                kept.setdefault(site, {})[name] = spec
+        station["group_sites"] = {}
+        try:
+            if check:
+                groups.stations(check[1], self.sites(check[0]), config, station)
+            if more := sorted(groups.unreadable(config, station) - broken):
+                if not messagebox.askyesno("定时任务会受影响", f"这样改以后，定时任务“{'、'.join(more)}”里写的分组就找不到了，"
+                                           "到点会下载失败，要在“所有定时任务”里重新填。\n\n仍然要改吗？", parent=self.win):
+                    back()
+                    return False
+            settings.save(station)      # first: a group that moves to a site is never in neither file
+            if settings.load()["site_groups"] != station["site_groups"]:
+                raise OSError("station.json 写不进去，分组没有保存。")
+            config.save()
+        except (ValueError, OSError):
+            back()
+            settings.save(station)
+            raise
+        self.reload()
+        self.app.refresh_groups()
+        return True
 
     def save(self):
-        """tidypptsdd's save() shows the group again when it is saved, so its site comes first."""
-        name, before, site = self.name.get().strip(), dict(self.owners), self.owner.get()
-        self.owners.pop(self.editing, None)
-        self.owners.pop(name, None)
-        if site != self.ALL:
-            self.owners[name] = site
-        self.saved = False
-        super().save()
-        if self.saved:
-            settings.save(self.app.station)
-        else:
-            self.app.station["group_sites"] = before
-            self.owner.set(site)
+        from tkinter import messagebox
+
+        from tidypptsdd.config import check_group_name
+
+        found = self.found()
+        try:
+            key = self.site(), check_group_name(self.name.get())
+            if self.editing:
+                found.pop(self.editing, None)
+            if any(site == key[0] and name.casefold() == key[1].casefold() for site, name in found):
+                raise ValueError(f"“{key[0] or self.ALL}”已经有分组“{key[1]}”。要改它，请在左边选中后修改。")
+            found[key] = self.spec.get("1.0", "end").strip()
+            if self.put(found, key):
+                self.select(key)
+        except (ValueError, OSError) as error:
+            messagebox.showwarning("没有保存", str(error), parent=self.win)
 
     def delete(self):
-        name = self.editing
-        super().delete()
-        if name and name not in self.config.groups and self.owners.pop(name, None):
-            settings.save(self.app.station)
+        from tkinter import messagebox
+
+        if not self.editing:
+            return
+        site, name = self.editing
+        if not messagebox.askyesno("删除分组", f"删除“{site or self.ALL}”的分组“{name}”？", parent=self.win):
+            return
+        found = self.found()
+        found.pop(self.editing, None)
+        try:
+            if self.put(found):
+                self.new()
+        except OSError as error:
+            messagebox.showwarning("没有删除", str(error), parent=self.win)
 
 
 class AddSchedule:

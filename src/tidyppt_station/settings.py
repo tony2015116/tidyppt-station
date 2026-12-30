@@ -6,7 +6,7 @@ the way of tidypptsdd.exe or tidypptsdm.exe on the same computer:
 
 - %APPDATA%\\tidyppt-station\\config.json   sites, passwords, groups, tasks (tidypptsdd's format)
 - %APPDATA%\\tidyppt-station\\monitor.json  the settings of 数据监控 (tidypptsdm's format)
-- %APPDATA%\\tidyppt-station\\station.json  this program's own: 所属场, 下载完自动监控, 测定日期, 分组的归属站点
+- %APPDATA%\\tidyppt-station\\station.json  this program's own: 所属场, 下载完自动监控, 测定日期, 各站点的分组
 - Windows Task Scheduler folder \\tidyppt-station
 
 On the first start the sites, groups and 系统关注 history of tidypptsdd and the
@@ -38,7 +38,7 @@ RAW, RESULTS = "原始数据", "监控结果"
 CATCH_UP_DAYS = 30        # a daily download also fetches what is missing in the days before (tidypptsdd: 7)
 DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True,
             "batch_starts": {}, "batch_ends": {}, "look": "system", "zoom": 1.0, "notify": True, "window": {},
-            "group_sites": {}}
+            "site_groups": {}}
 
 
 def folder() -> Path:
@@ -68,11 +68,17 @@ def use_own_folder() -> None:
     from tidypptsdd import downloader, schedule
     from tidypptsdm import gui as sdm_gui
 
+    from tidypptsdd.config import Config
+
+    from . import groups
+
     old_config = downloader.config_path()
     downloader.APP_NAME = APP_NAME            # config.json, logs, 系统关注历史.csv
     schedule.TASK_FOLDER = APP_NAME           # \tidyppt-station in the Task Scheduler
     schedule.exe_command = _exe_command
     sdd_cli.CATCH_UP_DAYS = CATCH_UP_DAYS     # what 所有定时任务 says about a paused task
+    if not hasattr(Config.job, "by_site"):
+        Config.job = groups.by_site(Config.job)     # 2栋 of the site that is downloaded
     old_monitor = Path(sdm_gui.SETTINGS_FILE)
     sdm_gui.SETTINGS_FILE = folder() / "monitor.json"
     _done = True
@@ -149,14 +155,6 @@ def farms(sites: list[str], s: dict) -> list[str]:
 
 def sites_of(farm: str, sites: list[str], s: dict) -> list[str]:
     return [site for site in sites if farm_of(site, s) == farm]
-
-
-def groups_of(site: str, groups: dict, sites: list[str], s: dict) -> list[str]:
-    """The names of the station groups to offer for a site: its own, and those that belong to no
-    site (as all did up to 0.3.18), or to one that is deleted. Only for the lists to choose from:
-    a group is found by its name whatever its site, so the daily tasks do not depend on this."""
-    owners = s.get("group_sites") or {}
-    return [name for name in groups if owners.get(name) == site or owners.get(name) not in sites]
 
 
 def raw_folder(root, site: str, s: dict) -> Path:

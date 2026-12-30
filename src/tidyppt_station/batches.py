@@ -20,7 +20,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
-from . import settings
+from . import groups, settings
 from .datepick import date_field
 from .scale import px
 
@@ -51,30 +51,30 @@ def key_of(task: str, batch: str) -> str:
 
 
 def _rows(farm: str, schedules: list[dict], s: dict):
-    """(task, batch, stations or groups) of every row for a site of the farm."""
+    """(task, batch, site, stations or groups) of every row for a site of the farm."""
     for task in schedules:
         for batch, site, locations in rows_of(task):
             if task.get("name") and settings.farm_of(site, s) == farm:
-                yield task, batch, locations
+                yield task, batch, site, locations
 
 
 def tasks_of(farm: str, schedules: list[dict], s: dict) -> dict[str, list[str]]:
     """The batches of a farm: {batch: the stations or groups that are downloaded for it}."""
     out: dict[str, list[str]] = {}
-    for _, batch, locations in _rows(farm, schedules, s):
+    for _, batch, _, locations in _rows(farm, schedules, s):
         out.setdefault(batch, []).append(locations)
     return out
 
 
 def running(farm: str, schedules: list[dict], s: dict) -> set[str]:
     """The batches with a task that is not paused."""
-    return {batch for task, batch, _ in _rows(farm, schedules, s) if not task.get("paused")}
+    return {batch for task, batch, *_ in _rows(farm, schedules, s) if not task.get("paused")}
 
 
 def of_farm(farm: str, schedules: list[dict], s: dict, key: str = KEY) -> dict[str, str]:
     """The first (or with key=ENDS the last) days that are set, {batch: day}, in the order of the tasks."""
     dates, out = s.get(key) or {}, {}
-    for task, batch, _ in _rows(farm, schedules, s):
+    for task, batch, *_ in _rows(farm, schedules, s):
         if day := dates.get(key_of(task["name"], batch)):
             out.setdefault(batch, day)
     return out
@@ -88,7 +88,7 @@ def with_dates(farm: str, schedules: list[dict], s: dict) -> set[str]:
 def set_dates(farm: str, dates: dict[str, str], schedules: list[dict], s: dict, key: str = KEY) -> None:
     """{batch: day}; '' takes the date away; batches that are not named stay as they are."""
     new = dict(s.get(key) or {})
-    for task, batch, _ in _rows(farm, schedules, s):
+    for task, batch, *_ in _rows(farm, schedules, s):
         if batch in dates:
             new[key_of(task["name"], batch)] = dates[batch]
     s[key] = {name: day for name, day in new.items() if day}
@@ -112,10 +112,12 @@ def _follow(old: dict, new: dict | None, s: dict, came_from: dict[str, str], key
     return changed
 
 
-def stations_of(locations: list[str], groups: dict[str, str]) -> list[str]:
+def stations_of(batch: str, farm: str, config, s: dict) -> list[str]:
+    """The stations of a batch of the farm; a group is that of the row's site."""
     from tidypptsdd.downloader import parse_locations
 
-    return list(dict.fromkeys(station for text in locations for station in parse_locations(text, groups)))
+    return list(dict.fromkeys(station for _, name, site, text in _rows(farm, config.schedules, s) if name == batch
+                              for station in parse_locations(text, groups.for_site(site, config, s))))
 
 
 def station_dates(farm: str, config, s: dict) -> tuple[dict[str, list[tuple]], list[str]]:
@@ -125,10 +127,10 @@ def station_dates(farm: str, config, s: dict) -> tuple[dict[str, list[tuple]], l
     out: dict[str, list[tuple]] = {}
     problems = []
     starts, ends = (of_farm(farm, config.schedules, s, key) for key in (KEY, ENDS))
-    for name, locations in tasks_of(farm, config.schedules, s).items():
+    for name in tasks_of(farm, config.schedules, s):
         days = (starts.get(name) or None, ends.get(name) or None)
         try:
-            for station in stations_of(locations, config.groups):
+            for station in stations_of(name, farm, config, s):
                 out.setdefault(station, []).append(days)
         except ValueError as error:
             if any(days):
@@ -180,9 +182,9 @@ class BatchDates:
 
         config, rows = self.app.config, []
         active = running(self.farm, config.schedules, self.app.station)
-        for name, locations in tasks_of(self.farm, config.schedules, self.app.station).items():
+        for name in tasks_of(self.farm, config.schedules, self.app.station):
             try:
-                text = station_summary(stations_of(locations, config.groups))
+                text = station_summary(stations_of(name, self.farm, config, self.app.station))
             except ValueError as error:
                 text = f"⚠ {error}"
             rows.append((name, text + ("" if name in active else "（定时已暂停）")))
