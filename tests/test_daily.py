@@ -188,7 +188,7 @@ def test_the_pages(appdata):
         theme.use("light")
     assert out["old"] == (1, 0) and out["button"] == "警报 1"
     assert out["ranges"] == ["近7天", "近14天", "全部 75 天"]
-    assert out["heads"].count("1 栋") == 1 and "324" in out["heads"] and out["heads"].count("缺") == 3
+    assert out["heads"].count("1 栋") == 1 and "324" in out["heads"] and "缺" in out["heads"]
     assert "24 台　12-28：正常 10 台，偏少 5 台，偏多 4 台，没有猪采食 4 台，缺数据 1 台" in out["heads"]
     assert out["low"] == "测定站 102，12-28：11 头采食，偏少（正常 12~15 头）；采食总量 26.4 kg，日均采食量 2.30 kg/头。"
     assert out["miss"] == "测定站 106，12-28：这一天的数据没有下载到。"
@@ -202,3 +202,55 @@ def test_the_pages(appdata):
     assert scrolled > 100 and now == pytest.approx(first, abs=2)
     assert not out["across"] and out["many"] == (1, 0)
     assert out["alerts"][0] and "点一行" in out["alerts"][1]
+
+
+@needs_window
+def test_only_the_rows_in_sight_are_drawn(appdata):
+    """With 72 stations and 75 days there are 5400 cells: a click must not draw them all."""
+    from test_easier import one_farm, pages
+
+    from tidyppt_station import gui
+
+    one_farm(appdata)
+    out = {}
+
+    def look(app):
+        try:
+            app.tabs.select(gui.MONITOR)
+            if app.monitor.settings_open:
+                app.monitor.toggle_settings()
+            pages(app)
+            view = app.monitor.results
+            heads = view.days.heads
+            view.show(summary())
+            view.days.set_days(0)
+            view.days.choose("采食头数")
+            pages(app)
+            out["first"], out["blocks"] = set(heads.ready), len(heads.blocks)
+            rows, old = [], heads.row
+            heads.row = lambda *at: rows.append(at) or old(*at)
+            y = (heads.blocks[0][0] + 5 + 2 * heads.ROW) * heads.scale
+            heads.click(SimpleNamespace(x=(heads.LEFT + 0.5 * heads.step_x) * heads.scale, y=y))
+            heads.click(SimpleNamespace(x=(heads.LEFT + 1.5 * heads.step_x) * heads.scale, y=y - heads.ROW * heads.scale))
+            out["clicks"] = list(rows)
+            rows.clear()
+            app.tabs.select(gui.DOWNLOAD)
+            pages(app)
+            app.tabs.select(gui.MONITOR)
+            pages(app)
+            out["back"] = list(rows)
+            heads.canvas.yview_moveto(1.0)
+            pages(app)
+            out["end"] = max(rows)
+            out["text"] = words(heads)
+            app.root.geometry("1010x700")
+            pages(app)
+            out["narrower"] = len(heads.ready), max(heads.ready)
+        finally:
+            app.root.after(50, app.root.destroy)
+
+    gui.run_gui(on_ready=look)
+    assert (0, 0) in out["first"] and len(out["first"]) < 50 and out["blocks"] == 3
+    assert out["clicks"] == [(0, 2), (0, 1), (0, 2)] and out["back"] == []
+    assert out["end"] == (2, 74) and summary()["daily"]["days"][-1][5:] in out["text"]
+    assert out["narrower"][0] < 50 and out["narrower"][1] == (2, 74)

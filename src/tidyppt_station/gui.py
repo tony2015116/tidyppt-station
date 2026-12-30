@@ -913,7 +913,7 @@ class StationApp(sdd_gui.App):
             theme.switch(self.root, look)
             self.nav.show()
             self.stats.draw()
-            self.monitor.results.days.draw(again=True)
+            self.monitor.results.days.draw()
         self.look_link.configure(text="浅色模式" if theme.is_dark() else "深色模式")
 
     def follow_system(self):

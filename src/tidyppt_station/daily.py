@@ -103,6 +103,10 @@ class Board(DayCells):
         self.canvas.bind("<Button-5>", lambda e: self.wheel(1))
         self.canvas.unbind("<Leave>")
 
+    def resize(self):
+        super().resize()
+        self.drawn = None       # its pictures are gone
+
     def click(self, event): pass
 
     def move(self, event): pass
@@ -117,7 +121,7 @@ class Board(DayCells):
 
     def show(self, found: dict | None, count: int) -> None:
         if (found, count) != (self.found, self.count):
-            self.found, self.count = found, count
+            self.found, self.count, self.drawn = found, count, None
             self.canvas.yview_moveto(0)
             self.canvas.xview_moveto(0)
             self.draw()
@@ -126,11 +130,20 @@ class Board(DayCells):
         canvas = self.canvas
         if not canvas.winfo_ismapped() or canvas.winfo_width() < 2:
             return          # <Configure> or <Map> comes when it is shown
+        now = id(self.found), self.count, canvas.winfo_width(), self.scale, theme.is_dark()
+        if now == self.drawn:       # the page is only shown again, or it became higher
+            self.fill()
+            return
+        self.drawn = now
         canvas.delete("all")
         width = canvas.winfo_width() / self.scale
         wide, tall = self.paint(width) if self.found else (width, 0)
         canvas.configure(scrollregion=(0, 0, max(wide, width) * self.scale, tall * self.scale),
                          yscrollincrement=round(11 * self.scale))
+        self.fill()
+
+    def fill(self) -> None:
+        """Draw what came into sight."""
 
     def paint(self, width: float) -> tuple[float, float]:
         """Draw all; how wide and high it is."""
@@ -151,7 +164,8 @@ def mix(a: str, b: str, share: float) -> str:
 
 
 class Heat(Board):
-    """A block for each house, with a column for each station and a row for each day."""
+    """A block for each house, with a column for each station and a row for each day. With 75 days
+    there are thousands of cells, so a row is drawn when it comes into sight."""
 
     ACROSS, LEFT, ROW = 24, 52, 21         # stations side by side; a house with more has two blocks
 
@@ -159,6 +173,7 @@ class Heat(Board):
         super().__init__(parent, on_pick)
         self.chosen: tuple[str, str] | None = None           # station, day
         self.blocks: list[tuple[float, list[dict]]] = []     # where the cells begin, and their stations
+        self.ready: set[tuple[int, int]] = set()             # block and day of the rows that are drawn
         self.step_x = 1.0
         self.canvas.bind("<Map>", lambda e: self.draw())
         self.canvas.configure(cursor="hand2")
@@ -170,7 +185,7 @@ class Heat(Board):
 
     def paint(self, width):
         y, days = 4.0, self.days
-        self.blocks = []
+        self.blocks, self.ready = [], set()
         self.step_x = step = (width - self.LEFT - 4) / self.ACROSS
         for house in self.found["houses"]:
             stations = house["stations"]
@@ -186,13 +201,44 @@ class Heat(Board):
                               "small", "muted", "center")
                 y += 18
                 self.blocks.append((y, part))
-                for j, day in enumerate(days):
-                    self.text(0, y + self.ROW / 2, day[5:], "text" if j else "bold", "label" if j else "text")
-                    for i, station in enumerate(part):
-                        self.cell(station, j, day, self.LEFT + i * step, y, step)
-                    y += self.ROW
-                y += 12
+                y += self.ROW * len(days) + 12
         return width, y
+
+    def scroll(self, bar) -> None:
+        def moved(first, last):
+            bar.set(first, last)
+            self.fill()
+        self.canvas.configure(yscrollcommand=moved)
+
+    def fill(self):
+        top = self.canvas.canvasy(0) / self.scale
+        bottom = top + self.canvas.winfo_height() / self.scale
+        for block, (start, _) in enumerate(self.blocks):
+            first = max(0, int((top - start) // self.ROW))
+            for j in range(first, min(len(self.days), int((bottom - start) // self.ROW) + 1)):
+                if (block, j) not in self.ready:
+                    self.row(block, j)
+
+    def row(self, block: int, j: int) -> None:
+        """Draw a row, again if it is there."""
+        tag = f"row{block}-{j}"
+        if (block, j) in self.ready:
+            self.canvas.delete(tag)
+        self.ready.add((block, j))
+        (start, part), day = self.blocks[block], self.days[j]
+        y = start + self.ROW * j
+        self.text(0, y + self.ROW / 2, day[5:], "text" if j else "bold", "label" if j else "text", tags=tag)
+        for i, station in enumerate(part):
+            self.cell(station, j, day, self.LEFT + i * self.step_x, y, self.step_x, tag)
+
+    def choose(self, chosen: tuple[str, str] | None) -> None:
+        """Mark another cell; only the rows of the old and the new one are drawn again."""
+        old, self.chosen = self.chosen, chosen
+        for block, (_, part) in enumerate(self.blocks):
+            names = {station["name"] for station in part}
+            for j in {self.days.index(day) for name, day in filter(None, (old, chosen)) if name in names and day in self.days}:
+                if (block, j) in self.ready:
+                    self.row(block, j)
 
     def heading(self, stations: list[dict]) -> str:
         """The latest day of a house in words."""
@@ -202,23 +248,24 @@ class Heat(Board):
         """The colour, text, colour of the text and font of a station's day; None: nothing there."""
         raise NotImplementedError
 
-    def cell(self, station: dict, j: int, day: str, x: float, y: float, step: float):
+    def cell(self, station: dict, j: int, day: str, x: float, y: float, step: float, tag: str):
         look = self.look(station, j)
         if not look:
             return
         fill, text, ink, font = look
         if self.chosen == (station["name"], day):
-            self.pill(x - 0.5, y - 1, x + step + 0.5, y + self.ROW + 1, "text", 5)
-        self.pill(x + 1, y + 1, x + step - 1, y + self.ROW - 1, fill, 3)
+            self.pill(x - 0.5, y - 1, x + step + 0.5, y + self.ROW + 1, "text", 5, tag)
+        self.pill(x + 1, y + 1, x + step - 1, y + self.ROW - 1, fill, 3, tag)
         self.canvas.create_text((x + step / 2) * self.scale, (y + self.ROW / 2) * self.scale, text=text,
-                                fill=theme.C.get(ink, ink), font=self.fonts[font])
+                                fill=theme.C.get(ink, ink), font=self.fonts[font], tags=tag)
 
-    def pill(self, x0, y0, x1, y1, color: str, radius: float = 4):
-        if color in theme.C:
-            super().pill(x0, y0, x1, y1, color, radius)
-            return
+    def pill(self, x0, y0, x1, y1, color: str, radius: float = 4, tag: str = ""):
+        """As above, also in a colour that is not one of theme.C, and with a tag."""
         w, h = (max(1, round(b * self.scale) - round(a * self.scale)) for a, b in ((x0, x1), (y0, y1)))
-        self.image(x0, y0, theme.rounded, w, h, radius * self.scale, color, theme.C["page"])
+        key = w, h, radius, theme.C.get(color, color), theme.C["page"]
+        if key not in self.images:
+            self.images[key] = theme.rounded(self.canvas, w, h, radius * self.scale, *key[3:])
+        self.canvas.create_image(round(x0 * self.scale), round(y0 * self.scale), image=self.images[key], anchor="nw", tags=tag)
 
     def cell_at(self, event):
         """The station and the number of the day under the mouse."""
@@ -232,8 +279,7 @@ class Heat(Board):
     def click(self, event):
         cell = self.cell_at(event)
         chosen = (cell[0]["name"], self.days[cell[1]]) if cell else None
-        self.chosen = None if chosen == self.chosen else chosen
-        self.draw()
+        self.choose(None if chosen == self.chosen else chosen)
         self.on_pick()
 
     def chosen_cell(self) -> tuple[str, dict, int] | None:
@@ -443,7 +489,7 @@ class Days:
             down.pack(side="right", fill="y", padx=(0, 3), pady=2)
             board.canvas.pack(fill="both", expand=True, padx=(16, 4))
             if board is not self.feed:
-                board.canvas.configure(yscrollcommand=down.set)
+                board.scroll(down)
             else:
                 board.scroll(ttk.Scrollbar(frame, orient="horizontal"), down)
         self.frames = {self.PAGES[0]: alerts, **{name: board.canvas.master for name, board in self.boards.items()}}
@@ -479,8 +525,7 @@ class Days:
             return False
         return page != "体重中位数" or all("weights" in s for house in self.found["houses"] for s in house["stations"])
 
-    def draw(self, again: bool = False) -> None:
-        """again: also when nothing changed, for another look or zoom."""
+    def draw(self) -> None:
         style = lambda on: "SmallOn.TButton" if on else "Small.TButton"  # noqa: E731
         for name, button in self.buttons.items():
             button.configure(style=style(name == self.page))
@@ -508,8 +553,7 @@ class Days:
         self.frames[self.page].pack(fill="both", expand=True)
         board = self.boards[self.page]
         board.show(self.found, now or total)
-        if again:
-            board.draw()
+        board.draw()        # nothing to do, unless the look or the zoom changed
         if board is not self.feed:
             self.draw_legend()
             self.legend.pack(side="right")
@@ -549,7 +593,7 @@ class Days:
         for board in self.boards.values():
             board.resize()
         self.place.update_idletasks()
-        self.draw(again=True)
+        self.draw()
 
     def words(self) -> str | None:
         """The line below; None: the page 警报 has its own."""

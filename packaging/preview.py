@@ -192,7 +192,7 @@ def ready(app):
         days = app.monitor.results.days
         days.choose({"heads": "采食头数", "weights": "体重中位数", "feed": "采食量汇总"}[mode]); r.update()
         if mode != "feed":
-            days.boards[days.page].chosen = ("104", days.found["days"][0]); days.draw(again=True); days.explain()
+            days.boards[days.page].choose(("104", days.found["days"][0])); days.explain()
         r.after(900, shot, app, r)
     elif mode == "monitor":
         for site in ("一场", "一场-西区"):
