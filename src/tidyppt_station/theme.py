@@ -560,15 +560,16 @@ class NavBar:
 
 
 class Zoomer:
-    """The size of the window: smaller, how large it is now (a click: 100 %), larger."""
+    """The size of the window: smaller, how large it is now (a click: 100 %), larger. Signs that every
+    font has: for others Windows reads all its fonts, 0.5 s when the program is opened first."""
 
     def __init__(self, parent, change):
         from tkinter import ttk
 
         self.frame = ttk.Frame(parent)
-        self.less = ttk.Button(self.frame, text="－", style="Zoom.TButton", command=lambda: change(-1))
+        self.less = ttk.Button(self.frame, text="–", style="Zoom.TButton", command=lambda: change(-1))
         self.now = ttk.Label(self.frame, style="Zoom.TLabel", cursor="hand2", anchor="center", width=5)
-        self.more = ttk.Button(self.frame, text="＋", style="Zoom.TButton", command=lambda: change(1))
+        self.more = ttk.Button(self.frame, text="+", style="Zoom.TButton", command=lambda: change(1))
         for widget in (self.less, self.now, self.more):
             widget.pack(side="left")
         self.now.bind("<Button-1>", lambda e: change(0))
