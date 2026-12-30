@@ -57,7 +57,7 @@ class Calendar:
         win.withdraw()
         win.overrideredirect(True)
         win.transient(entry.winfo_toplevel())
-        outer, self.box = theme.boxed(win, border="line", padding=(10, 8))
+        outer, self.box = theme.boxed(win, padding=(10, 8))
         outer.pack(fill="both", expand=True)
         for i in range(7):
             self.box.columnconfigure(i, uniform="day")
