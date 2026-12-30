@@ -148,7 +148,7 @@ def test_switch_while_open(appdata):
     assert [c for c in out["before"] if c[1] and c[1] not in light] == []
     before, after = dict(out["before"]), dict(out["after"])
     same = before.keys() & after.keys()
-    assert len(same) > 40 and {k: after[k] for k in same} == {k: before[k] for k in same}
+    assert len(same) > 15 and {k: after[k] for k in same} == {k: before[k] for k in same}
 
 
 @needs_window

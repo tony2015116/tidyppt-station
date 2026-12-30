@@ -25,6 +25,15 @@ jobs:
           python-version: "3.12.10"   # part of the runtime, see packaging/versions.txt
       - run: pip install -c packaging/versions.txt ".[exe,test]"
       - run: pytest -q -rs
+      - name: How fast the window is, beside the main branch
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin main
+          git worktree add main-branch FETCH_HEAD
+          python packaging/speed.py main-branch | ForEach-Object { Write-Output "::notice title=speed (ms)::$_" }
+          if ($LASTEXITCODE) { exit 1 }
+          git worktree remove --force main-branch
       - run: pyinstaller --noconfirm packaging/tidyppt-station.spec
       - run: python packaging/make_app.py
       - name: Self-test of the exe (window, browsers, monitor)

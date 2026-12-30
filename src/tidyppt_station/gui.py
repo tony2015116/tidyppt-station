@@ -476,7 +476,7 @@ class MonitorPanel(sdm_gui.App):
         field(0, 0, "监控天数", entry(self.v_days), "天")
         field(0, 1, "低采食阈值", entry(self.v_low), "kg/天")
         field(0, 2, "未识别报警", entry(self.v_unid), "%")
-        field(1, 0, "站号位数", entry(self.v_width), "编号末尾几位是站号，前面是栋号")
+        field(1, 0, "站号位数", entry(self.v_width), "编号末尾几位是站号")
         field(1, 1, "站采食下降报警", entry(self.v_drop), "%（比前几天平均）")
         field(1, 2, "个体采食骤降", entry(self.v_pigdrop), "%（0 = 不检查）")
         ttk.Label(grid, text="截止日期").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=3)
@@ -1045,7 +1045,7 @@ class StationApp(sdd_gui.App):
                         state="normal" if self.can_remember else "disabled").pack(side="left")
         ttk.Label(remember, text="加密保存在本机" if self.can_remember else "", style="Muted.TLabel").pack(side="left")
         field(3, 0, "关注页面", self.alert_url, span=3)
-        ttk.Label(form, text="“系统关注”的网址，可不填：默认打开 网址/system/AlarmPage.web，再不行从“维护”菜单进入",
+        ttk.Label(form, text="可不填：默认打开 网址/system/AlarmPage.web，再不行从“维护”菜单进入",
                   style="Muted.TLabel").grid(row=4, column=1, columnspan=3, sticky="w")
         buttons = ttk.Frame(form)
         buttons.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(10, 0))

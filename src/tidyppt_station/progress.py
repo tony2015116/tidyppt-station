@@ -43,7 +43,7 @@ class ProgressTable:
         tree.pack(side="left", fill="both", expand=True)
         self.hint = ttk.Label(tree, text="点“开始下载”后，这里每台测定站、每天一行，显示下载结果。", style="Muted.TLabel")
         self.sorter = Sorter(tree)
-        self.head, self.numbers, self.counting = head, {}, False
+        self.head, self.numbers, self.shown, self.counting = head, {}, [], False
         for name, kind in (("共", "Muted"), ("完成", "Ok"), ("失败", "Bad")) if head else ():
             self.numbers[name] = ttk.Label(head, style=f"{kind}.Tag.TLabel")
         tree.bind("<Double-1>", self.open_row)
@@ -93,10 +93,13 @@ class ProgressTable:
         numbers = {"共": len(states), "完成": sum(s in ("ok", "empty") for s in states), "失败": states.count("fail")}
         for name, label in self.numbers.items():
             label.configure(text=f"{name} {numbers[name]}")
-            label.pack_forget()
-        for name, label in self.numbers.items():
-            if numbers[name]:
-                label.pack(side="left", padx=(8, 0))
+        shown = [name for name in self.numbers if numbers[name]]
+        if shown != self.shown:
+            self.shown = shown
+            for name, label in self.numbers.items():
+                label.pack_forget()
+                if name in shown:
+                    label.pack(side="left", padx=(8, 0))
 
     def _next(self) -> None:
         """The first waiting row is being downloaded now; after the last one, those to try again."""

@@ -1,11 +1,16 @@
 """The rounded cards, buttons, fields and tags of the window.
 
 ttk's clam theme only draws square ones. Here each is a small picture, drawn by the program in
-the colours in use, that ttk stretches in the middle and not at its corners. The corners are
-transparent; behind them is the "background" of the style."""
+the colours in use, that ttk repeats in the middle and not at its corners.
+
+Two things keep this fast. No picture has half transparent pixels, because Tk then reads back
+what is on the screen for each piece that it draws; so the colour behind a box is part of its
+picture, and "button.Ground" is the button on the grey page. And the middle is large, so that
+a card is a few pieces and not thousands."""
 
 from __future__ import annotations
 
+import functools
 import struct
 import zlib
 
@@ -14,7 +19,7 @@ from .scale import px
 SHADOW = 2          # under a card
 PILLS = {"Ok": ("ok", "ok_bg"), "Info": ("info", "retry_bg"), "Warn": ("warn", "warn_bg"), "Bad": ("bad", "bad_bg"),
          "Muted": ("muted", "off_bg"), "Empty": ("empty", "empty_bg")}      # ink, ground: keys of theme.C
-GROUNDS = {"": "page", "Ground": "window", "Select": "select", "Now": "now_bg"}      # what a tag or button lies on
+GROUNDS = {"": "page", "Ground": "window", "Select": "select", "Now": "now_bg", "Foot": "head"}    # what a box lies on
 
 # name: (radius, "round" for half the height of a line of text, fill, border), colours by their keys in theme.C
 BOXES = {
@@ -28,77 +33,111 @@ BOXES = {
     "pick_on": ("round", "fill", ""), "pick_on_hover": ("round", "accent_hover", ""),
     "field": (7, "page", "line"), "field_focus": (7, "page", "accent"), "field_off": (7, "disabled", "border"),
     "track": (10, "track", ""), "page_on": (7, "page_on", "border"),
-    "trough": (3, "trough", ""), "bar": (3, "fill", ""), "thumb": (3, "grip", ""), "thumb_hover": (3, "grip_hover", ""),
+    "trough": (3, "trough", ""), "thumb": (3, "grip", ""), "thumb_hover": (3, "grip_hover", ""),
     **{f"tag_{name}": ("tag", ground, "") for name, (_, ground) in PILLS.items()},
 }
-LINES = {"row": ("", "", "border"), "head": ("head", "border", "border"), "tab": ("", "", ""),
-         "tab_on": ("", "", "accent")}      # fill, line at the top, line at the bottom
+# elements: {name: (picture, (state, picture) ...)}
+STATES = {
+    "button": ("button", ("disabled", "button_off"), ("pressed", "button_down"), ("active", "button_hover"),
+               ("focus", "button_focus")),
+    "main": ("main", ("disabled", "main_off"), ("pressed", "main_hover"), ("active", "main_hover"),
+             ("focus", "main_focus")),
+    "chip": ("chip", ("disabled", "chip_off"), ("active", "chip_hover"), ("focus", "chip_focus")),
+    "chip_on": ("chip_on", ("active", "chip_on_hover"), ("focus", "chip_focus")),
+    "pick": ("pick", ("active", "pick_hover"), ("focus", "pick_focus")),
+    "pick_on": ("pick_on", ("active", "pick_on_hover")),
+    "field": ("field", ("disabled", "field_off"), ("focus", "field_focus")),
+    "thumb": ("thumb", ("active", "thumb_hover")),
+}
+ON = {"button": ("", "Ground", "Foot"), "main": ("", "Ground"), "trough": ("Ground",), "page_on": ("Track",),
+      **{f"tag_{name}": ("", "Select", "Now") for name in PILLS}}       # the grounds of a box, when not only the page
 
 
-def _png(w: int, h: int, pixel) -> bytes:
-    """pixel(x, y) -> (r, g, b, a)"""
+def _png(rows: list[bytes], kind: int = 2) -> bytes:
+    """A picture of rows of pixels: r g b, or with kind 6 r g b a."""
     def chunk(name, data):
         return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
 
-    rows = b"".join(b"\0" + bytes(v for x in range(w) for v in pixel(x, y)) for y in range(h))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+    size = struct.pack(">IIBBBBB", len(rows[0]) // (3 if kind == 2 else 4), len(rows), 8, kind, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", size)
+            + chunk(b"IDAT", zlib.compress(b"\0" + b"\0".join(rows), 1)) + chunk(b"IEND", b""))
 
 
-def _rgb(color: str) -> tuple[int, int, int]:
-    return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+def _rgb(color: str) -> bytes:
+    return bytes.fromhex(color[1:])
 
 
-def _over(top, a: float, under, b: float):
-    """The colour `top` with opacity a on `under` with opacity b."""
-    out = a + b * (1 - a)
-    if not out:
-        return 0, 0, 0, 0.0
-    return *((t * a + u * b * (1 - a)) / out for t, u in zip(top, under)), out
-
-
-def box(r: float, fill: str, line: str = "", width: float = 1, shadow: int = 0, top: bool = True) -> bytes:
-    """A rounded box of the smallest size. top=False: the lower part of a card, with a line at its top."""
+@functools.lru_cache(maxsize=None)
+def _cover(r: float, inset: float, tall: bool = False) -> list[list[float]]:
+    """How much of each pixel is in a box with round corners: its left part, up to the middle.
+    inset: the box without its border. tall: without the upper corners."""
     n = 2 * int(r + 0.999) + 2
-    h = n + shadow
-    fill, line = _rgb(fill), _rgb(line or fill)
-
-    def cover(x, y, inset=0.0, down=0.0):
-        """How much of the pixel is in the box."""
-        y -= down
-        radius = max(0.0, r - inset)
-        qx = abs(x + 0.5 - n / 2) - (n / 2 - inset - radius)
-        qy = (y + 0.5 - n / 2) if not top else abs(y + 0.5 - n / 2)
-        qy -= n / 2 - inset - radius
-        d = (max(qx, 0) ** 2 + max(qy, 0) ** 2) ** 0.5 + min(max(qx, qy), 0) - radius
-        return max(0.0, min(1.0, 0.5 - d))
-
-    def pixel(x, y):
-        color = (0, 0, 0, 0.0)
-        for down in range(1, shadow + 1):       # soft: a few weak ones under each other
-            color = _over((20, 40, 30), 0.03 * cover(x, y, down=down), color[:3], color[3])
-        color = _over(line, cover(x, y), color[:3], color[3])
-        inside = cover(x, y, width) if top or y >= width else 0.0
-        color = _over(fill, inside, color[:3], color[3])
-        return *(round(v) for v in color[:3]), round(255 * color[3])
-    return _png(n, h, pixel)
+    radius = max(0.0, r - inset)
+    straight = n / 2 - inset - radius
+    rows = []
+    for y in range(n):
+        qy = (y + 0.5 - n / 2 if tall else abs(y + 0.5 - n / 2)) - straight
+        row = []
+        for x in range(n // 2):
+            qx = n / 2 - x - 0.5 - straight
+            d = (max(qx, 0) ** 2 + max(qy, 0) ** 2) ** 0.5 + min(max(qx, qy), 0) - radius
+            row.append(max(0.0, min(1.0, 0.5 - d)))
+        rows.append(row)
+    return rows
 
 
-def line(fill: str, above: str, below: str, thick: int = 1) -> bytes:
-    n = 2 * thick + 4
-    clear = (0, 0, 0, 0)
-    inside = (*_rgb(fill), 255) if fill else clear
+@functools.lru_cache(maxsize=None)      # the look may be changed back
+def box(r: float, fill: str, line: str, ground: str, middle: int, width: float = 1, shadow: int = 0,
+        top: bool = True) -> bytes:
+    """A rounded box, wide enough for its corners and `middle` more. top=False: the lower part of
+    a card, with a line at its top."""
+    corner = int(r + 0.999)
+    n = 2 * corner + 2
+    fill, line, ground = _rgb(fill), _rgb(line or fill), _rgb(ground)
+    outer, inner = _cover(r, 0, not top), _cover(r, width, not top)
+    known: dict[tuple, bytes] = {}
 
     def pixel(x, y):
-        if above and y < thick:
-            return *_rgb(above), 255
-        return (*_rgb(below), 255) if below and y >= n - thick else inside
-    return _png(n, n, pixel)
+        shade = tuple(outer[y - down][x] if 0 <= y - down < n else 0.0 for down in range(1, shadow + 1))
+        a, b = (outer[y][x], inner[y][x] if top or y >= width else 0.0) if y < n else (0.0, 0.0)
+        key = (a, b) if a >= 1 else (a, b, shade)
+        if key not in known:
+            color = ground
+            for part in shade:       # soft: a few weak ones under each other
+                color = [t * 0.03 * part + u * (1 - 0.03 * part) for t, u in zip((20, 40, 30), color)]
+            for ink, part in ((line, a), (fill, b)):
+                color = [t * part + u * (1 - part) for t, u in zip(ink, color)]
+            known[key] = bytes(round(v) for v in color)
+        return known[key]
+
+    rows = []
+    for y in range(n + shadow):
+        if top and not shadow and y > corner:       # the lower half is the upper one
+            rows.append(rows[n - 1 - y])
+            continue
+        left = [pixel(x, y) for x in range(corner + 1)]
+        row = b"".join(left) + left[-1] * middle + b"".join(reversed(left))
+        rows += [row] * (middle + 1 if y == corner else 1)
+    return _png(rows)
 
 
-def draw(root, colors: dict, height: int) -> dict[str, int]:
+def bar(r: int, fill: str) -> bytes:
+    """The done part of a progress bar: its corners show the bar under it, so they are not smooth."""
+    ink, clear, n = _rgb(fill) + b"\xff", bytes(4), 2 * r + 2
+
+    def inside(x, y):
+        dx, dy = max(r - x - 0.5, x + 0.5 - n + r, 0), max(r - y - 0.5, y + 0.5 - n + r, 0)
+        return dx * dx + dy * dy <= r * r
+    rows = []
+    for y in range(n):
+        row = [ink if inside(x, y) else clear for x in range(n)]
+        rows.append(b"".join(row[:r + 1] + [row[r]] * 100 + row[r + 1:]))
+    return _png(rows, 6)
+
+
+def draw(root, colors: dict, height: int) -> dict[str, tuple]:
     """Draw all of them in these colours. They are kept in root.skins, because Tk does not keep
-    them. Returns the width of the corners, for element_create."""
+    them. Returns the corners of each, for element_create."""
     import tkinter as tk
 
     if not hasattr(root, "skins"):
@@ -112,81 +151,94 @@ def draw(root, colors: dict, height: int) -> dict[str, int]:
             root.skins[name] = tk.PhotoImage(master=root, data=data)
         corners[name] = corner
 
-    hair = max(1, px(1))
+    hair, middle = max(1, px(1)), px(48)
+    of_state = {picture: name for name, (first, *more) in STATES.items() for picture in (first, *(p for _, p in more))}
     for name, (r, fill, border) in BOXES.items():
-        r = {"round": (height + 2 * px(4)) // 2, "tag": (height + 2 * px(2)) // 2}.get(r) or px(r)
-        if name in ("thumb", "thumb_hover", "trough", "bar"):
-            r = max(2, r)
-        put(name, box(r, colors[fill], colors[border] if border else "", hair), int(r + 0.999))
+        r = {"round": (height + 2 * px(4)) // 2, "tag": (height + 2 * px(2)) // 2}.get(r) or max(2, px(r))
+        for on in ON.get(of_state.get(name, name), ("",)):
+            ground = "track" if on == "Track" else GROUNDS[on]
+            put(f"{name}.{on}", box(r, colors[fill], colors[border] if border else "", colors[ground], middle, hair),
+                (int(r + 0.999),) * 4)
     r, shadow = px(12), max(1, px(SHADOW))
-    put("card", box(r, colors["page"], colors["border"], hair, shadow), (r, r, r, r + shadow))
-    put("foot", box(r, colors["head"], colors["border"], hair, shadow, top=False), (r, hair + 1, r, r + shadow))
-    for name, (fill, above, below) in LINES.items():
-        thick = max(2, px(2)) if name.startswith("tab") else hair
-        put(name, line(colors[fill] if fill else "", colors[above] if above else "", colors[below] if below else "", thick), (0, thick, 0, thick))
+    for name in ("card", "foot"):
+        top = name == "card"
+        put(f"{name}.", box(r, colors["page" if top else "head"], colors["border"], colors["window"], px(200), hair,
+                            shadow, top), (r, r if top else hair + 1, r, r + shadow))
+    r = max(2, px(3))
+    put("bar.", bar(r, colors["fill"]), (r,) * 4)
+    put("row.", _png([_rgb(colors["border"]) * 400] * hair), (0,) * 4)
+    edge, plain = _rgb(colors["border"]) * 400, _rgb(colors["head"]) * 400
+    put("head.", _png([edge] * hair + [plain] * px(48) + [edge] * hair), (0, hair, 0, hair))
+    for name, color in (("tab", "page"), ("tab_on", "accent")):
+        put(f"{name}.", _png([_rgb(colors[color]) * 200] * max(2, px(2))), (0,) * 4)
     return corners
 
 
 def styles(root, style, colors: dict, height: int) -> None:
     """The ttk styles that are made of these pictures; again after the colours have changed."""
-    corners, images, known = draw(root, colors, height), root.skins, style.element_names()
+    corners, images, known = draw(root, colors, height), root.skins, set(style.element_names())
 
-    def element(name, first, *states):
-        if f"Skin.{name}" not in known:
-            style.element_create(f"Skin.{name}", "image", images[first],
-                                 *((*state, images[image]) for *state, image in states),
-                                 border=corners[first], padding=0, sticky="nswe")
+    def element(name, on="", states=(), sticky="nswe", tall=None):
+        """Skin.<name> on that ground; as small as its corners, not as its picture."""
+        full = f"{on}Skin.{name}"
+        if full not in known:
+            first, *more = states or (name,)
+            left, top, right, below = corners[f"{first}.{on}"]
+            style.element_create(full, "image", images[f"{first}.{on}"],
+                                 *((state, images[f"{image}.{on}"]) for state, image in more),
+                                 border=(left, top, right, below), padding=0, sticky=sticky,
+                                 width=left + right + 2, height=tall or top + below + 2)
 
-    element("button", "button", ("disabled", "button_off"), ("pressed", "button_down"), ("active", "button_hover"),
-            ("focus", "button_focus"))
-    element("main", "main", ("disabled", "main_off"), ("pressed", "main_hover"), ("active", "main_hover"),
-            ("focus", "main_focus"))
-    element("chip", "chip", ("disabled", "chip_off"), ("active", "chip_hover"), ("focus", "chip_focus"))
-    element("chip_on", "chip_on", ("active", "chip_on_hover"), ("focus", "chip_focus"))
-    element("pick", "pick", ("active", "pick_hover"), ("focus", "pick_focus"))
-    element("pick_on", "pick_on", ("active", "pick_on_hover"))
-    element("field", "field", ("disabled", "field_off"), ("focus", "field_focus"))
-    element("thumb", "thumb", ("active", "thumb_hover"))
-    element("tab", "tab", ("selected", "tab_on"))
-    for name in ("card", "foot", "track", "page_on", "trough", "row", "head", *(f"tag_{p}" for p in PILLS)):
-        element(name, name)
-
-    element("pbar", "bar")
+    for name, states in STATES.items():
+        for on in ON.get(name, ("",)):
+            element(name, on, states)
+    for name in ("card", "foot", "track", "trough", "page_on", "bar", "head", *(f"tag_{p}" for p in PILLS)):
+        for on in ON.get(name, ("",)):
+            element(name, on)
+    element("row", sticky="swe", tall=max(1, px(1)))
+    element("tab", states=("tab", ("selected", "tab_on")), sticky="swe", tall=max(2, px(2)))
+    # the parts that a widget looks for have these last names
+    if "Skin.pbar" not in known:
+        style.element_create("Skin.pbar", "image", images["bar."], border=corners["bar."], padding=0, sticky="nswe",
+                             width=2, height=2 * corners["bar."][0])
 
     def button(name, skin):
-        style.layout(name, [(f"Skin.{skin}", {"sticky": "nswe", "children": [("Button.padding", {
+        style.layout(name, [(skin, {"sticky": "nswe", "children": [("Button.padding", {
             "sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
 
     def label(name, skin):
-        style.layout(name, [(f"Skin.{skin}", {"sticky": "nswe", "children": [("Label.padding", {
+        style.layout(name, [(skin, {"sticky": "nswe", "children": [("Label.padding", {
             "sticky": "nswe", "children": [("Label.label", {"sticky": "nswe"})]})]})])
 
     for name, skin in (("TButton", "button"), ("Accent.TButton", "main"), ("Main.TButton", "main"),
                        ("Small.TButton", "chip"), ("SmallOn.TButton", "chip_on"), ("Pick.TButton", "pick"),
                        ("PickOn.TButton", "pick_on"), ("Drop.TButton", "button")):
-        button(name, skin)
+        button(name, f"Skin.{skin}")
+    for name, skin in (("Ground.TButton", "button"), ("Ground.Stop.TButton", "button"), ("Ground.Main.TButton", "main")):
+        button(name, f"GroundSkin.{skin}")
+    button("Foot.TButton", "FootSkin.button")
     style.layout("Link.TButton", [("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})])
     for name in ("Card", "Foot", "Track"):
         style.layout(f"{name}.TFrame", [(f"Skin.{name.lower()}", {"sticky": "nswe"})])
         style.configure(f"{name}.TFrame", background=colors["page" if name == "Track" else "window"])
-    label("NavOn.TLabel", "page_on")
+    label("NavOn.TLabel", "TrackSkin.page_on")
     for name, (ink, _) in PILLS.items():
-        label(f"{name}.Tag.TLabel", f"tag_{name}")
-        for ground, key in GROUNDS.items():
-            style.configure(f"{ground}.{name}.Tag.TLabel" if ground else f"{name}.Tag.TLabel", padding=(8, 2),
-                            foreground=colors[ink], background=colors[key])
+        for on in ON[f"tag_{name}"]:
+            tag = f"{on}.{name}.Tag.TLabel" if on else f"{name}.Tag.TLabel"
+            label(tag, f"{on}Skin.tag_{name}")
+            style.configure(tag, padding=(8, 2), foreground=colors[ink], background=colors[GROUNDS[on]])
     style.layout("TEntry", [("Skin.field", {"sticky": "nswe", "children": [("Entry.padding", {
         "sticky": "nswe", "children": [("Entry.textarea", {"sticky": "nswe"})]})]})])
     style.layout("TCombobox", [("Skin.field", {"sticky": "nswe", "children": [
         ("Skin.arrow", {"side": "right", "sticky": ""}),
         ("Combobox.padding", {"expand": "1", "sticky": "nswe", "children": [("Combobox.textarea", {"sticky": "nswe"})]})]})])
-    style.layout("TNotebook.Tab", [("Skin.tab", {"sticky": "nswe", "children": [("Notebook.padding", {
-        "sticky": "nswe", "children": [("Notebook.label", {"sticky": ""})]})]})])
+    style.layout("TNotebook.Tab", [("Skin.tab", {"sticky": "swe"}), ("Notebook.padding", {
+        "sticky": "nswe", "children": [("Notebook.label", {"sticky": ""})]})])
     style.layout("Treeview.Heading", [("Skin.head", {"sticky": "nswe"}), ("Treeheading.padding", {
         "sticky": "nswe", "children": [("Treeheading.image", {"side": "right", "sticky": ""}),
                                        ("Treeheading.text", {"sticky": "we"})]})])
-    style.layout("Treeview.Row", [("Treeitem.row", {"sticky": "nswe"}), ("Skin.row", {"sticky": "nswe"})])
-    style.layout("Horizontal.TProgressbar", [("Skin.trough", {"sticky": "we", "children": [
+    style.layout("Treeview.Row", [("Treeitem.row", {"sticky": "nswe"}), ("Skin.row", {"sticky": "swe"})])
+    style.layout("Horizontal.TProgressbar", [("GroundSkin.trough", {"sticky": "we", "children": [
         ("Skin.pbar", {"side": "left", "sticky": "ns"})]})])
     for way, side in (("Vertical", "ns"), ("Horizontal", "ew")):
         style.layout(f"{way}.TScrollbar", [(f"{way}.Scrollbar.trough", {"sticky": side, "children": [
@@ -203,8 +255,8 @@ def draw_arrow(root, style, color: str) -> None:
     def pixel(x, y):
         hit = sum(0 <= y + b - y0 <= h and abs(x + a - x0 - w / 2) <= (h - (y + b - y0)) * w / 2 / h
                   for a in (1 / 6, 0.5, 5 / 6) for b in (1 / 6, 0.5, 5 / 6))
-        return *ink, round(hit * 255 / 9)
-    data = _png(n, n, pixel)
+        return ink + bytes([round(hit * 255 / 9)])
+    data = _png([b"".join(pixel(x, y) for x in range(n)) for y in range(n)], 6)
     if hasattr(root, "arrow_image"):
         root.arrow_image.configure(data=data)
     else:

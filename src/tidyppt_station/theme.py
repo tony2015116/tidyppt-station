@@ -6,6 +6,7 @@ ttk's clam theme is used on Windows too: the native theme does not take colours.
 
 from __future__ import annotations
 
+import functools
 import re
 import sys
 
@@ -154,6 +155,7 @@ def title_bar(window) -> None:
         pass
 
 
+@functools.lru_cache(maxsize=4096)
 def _mix(a: str, b: str, part: float) -> str:
     x, y = ([int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (a, b))
     return "#%02x%02x%02x" % tuple(round(p + (q - p) * part) for p, q in zip(x, y))
@@ -603,7 +605,7 @@ class LogBar:
         for widget in (self.title, self.last):
             widget.bind("<Button-1>", lambda e: self.toggle())
         self.body = ttk.Frame(inside, style="Log.TFrame")
-        self.box = log_text(self.body, mono, 9)
+        self.box = log_text(self.body, mono, 7)
         self.shown = False
 
     def toggle(self):
