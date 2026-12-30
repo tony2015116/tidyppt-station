@@ -20,9 +20,10 @@ from __future__ import annotations
 import datetime as dt
 import re
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
-from . import runlog, settings
+from . import fill, runlog, settings
 from .scale import px
 
 FARM_ARG = "--farm-task"
@@ -128,6 +129,7 @@ def run(argv: list[str], tried: int = 0) -> int:
     record = None
     totals = {"ok": 0, "empty": 0, "fail": 0}
     done_sites: list[str] = []
+    fills: list[tuple] = []             # (Fill, job): the older files, after the monitor
     with handle:
         if not is_farm_task(entry):
             log(f"错误：没有名为 {args.task} 的按场定时任务。")
@@ -164,7 +166,11 @@ def run(argv: list[str], tried: int = 0) -> int:
                 totals["fail"] += 1
                 continue
             try:
-                ok, empty, failures = run_download(job, log)
+                more = fill.make(name, config, s, start) if args.catch_up is None and not args.start else None
+                with more.first() if more else nullcontext():
+                    ok, empty, failures = run_download(job, log)
+                if more:
+                    fills.append((more, job))
             except (ValueError, DownloadError) as error:
                 log(f"✗ 站点“{name}”没有下载：{error}")
                 totals["fail"] += 1
@@ -194,11 +200,18 @@ def run(argv: list[str], tried: int = 0) -> int:
     ended = (record.end(lines, retry=again) if record else None) or {}
     if code and log_name == args.task and not again:
         notify_failure(args.task, ended, tried)
-    if (not done_sites or args.no_monitor or not s["monitor_after_download"]
-            or (tried and not needs_monitor(farm, ended))):
-        return code
-    result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True, how="自动",
-                      got=done_sites)
+    result = 0
+    if (done_sites and not args.no_monitor and s["monitor_after_download"]
+            and not (tried and not needs_monitor(farm, ended))):
+        result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True, how="自动",
+                          got=done_sites)
+    if any(more.later for more, _ in fills):
+        handle, log = sdd_cli._open_log(log_name, append=True)
+        with handle:
+            for more, job in fills:
+                if not more.rest(job, log, fill.record("重试" if tried else "定时", args.task, farm, more.site, job, again),
+                                 fill.until(again)):
+                    break
     return code or result
 
 
@@ -544,7 +557,7 @@ def schedule_dialog_class():
                 self.site_rows.frame.grid_remove()
 
         def paused_text(self, entry):
-            return super().paused_text(entry) + "“全场下载完自动监控”不等暂停的任务。"
+            return super().paused_text(entry) + "填了始测日期的批次从始测日期补起。“全场下载完自动监控”不等暂停的任务。"
 
         def save(self):
             old, name = self.config.schedule(self.selected() or ""), self.v["name"].get().strip()
