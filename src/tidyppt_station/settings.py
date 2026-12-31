@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 APP_NAME = "tidyppt-station"
@@ -115,19 +116,55 @@ def copy_old_settings(old_config: Path, old_monitor: Path) -> None:
 
 def load() -> dict:
     s = json.loads(json.dumps(DEFAULTS))
-    try:
-        s.update(json.loads((folder() / "station.json").read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        pass
+    file = folder() / "station.json"
+    if file.exists():       # deleted: from the beginning, not from the copy
+        s.update(_read(file) or _read(_copy(file)) or {})
     return s
 
 
+def _copy(file: Path) -> Path:
+    return file.with_name("station.备份.json")
+
+
+def _read(file: Path) -> dict | None:
+    """None when the file is not there or damaged."""
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def save(s: dict) -> None:
+    """The file and then its copy, each written next to the old one and put in its place: whenever
+    the computer is switched off, one of the two is whole."""
+    text = json.dumps(s, ensure_ascii=False, indent=2)
+    file = folder() / "station.json"
     try:
         folder().mkdir(parents=True, exist_ok=True)
-        (folder() / "station.json").write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+        _replace(file, text)
+        _replace(_copy(file), text)
     except OSError:
         pass
+
+
+def _replace(file: Path, text: str) -> None:
+    new = file.with_name(f"{file.name}.{os.getpid()}.new")
+    try:
+        with open(new, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        for left in range(9, -1, -1):
+            try:
+                os.replace(new, file)
+                return
+            except PermissionError:     # a scheduled task is reading it just now
+                if not left:
+                    raise
+                time.sleep(0.03)
+    finally:
+        new.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- farms and folders
@@ -196,16 +233,16 @@ def farm_files(root, farm: str, sites: list[str], s: dict) -> tuple[list[Path], 
 
 def not_downloaded(root, farm: str, sites: list[str], s: dict):
     """For run_zh(): (station, day) -> whether the station's file of that day is missing or not
-    complete. False for a station whose files are not in a folder of its name: nobody knows."""
+    complete. None for a station whose files are not in a folder of its name: nobody knows."""
     from .runlog import _saved, filled
 
     folders = [raw_folder(root, site, s) for site in sites_of(farm, sites, s) or [farm]]
     known: dict[str, list[dict]] = {}
 
-    def missing(station: str, day) -> bool:
+    def missing(station: str, day) -> bool | None:
         if station not in known:
             known[station] = [saved for folder in folders if (saved := _saved(folder, station))]
-        return bool(known[station]) and all(filled(saved, str(day)[:10]) is None for saved in known[station])
+        return all(filled(saved, str(day)[:10]) is None for saved in known[station]) if known[station] else None
 
     return missing
 
@@ -234,17 +271,48 @@ def _done_file(kind: str, name: str) -> Path:
 
 
 def mark_downloaded(site: str, task: str | None = None, day=None) -> None:
-    import datetime as dt
-
-    text = (day or dt.date.today()).isoformat()
     for kind, name in (("site", site), ("task", task)):
         if name:
-            path = _done_file(kind, name)
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text, encoding="utf-8")
-            except OSError:
-                pass
+            mark_downloaded_as(kind, name, day)
+
+
+def mark_downloaded_as(kind: str, name: str, day=None) -> None:
+    path = _done_file(kind, name)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text((day or dt.date.today()).isoformat(), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def mark_gave_up(task: str, sites: list[str]) -> None:
+    """A daily task got nothing at all, also at its last try of today: the farm does not wait for it."""
+    mark_downloaded_as("task-gave-up", task)
+    for site in sites:
+        mark_downloaded_as("site-gave-up", site)
+
+
+def given_up(farm: str, schedules: list[dict], s: dict) -> list[dict]:
+    """The daily tasks of the farm that got nothing today and are not tried again."""
+    return [t for t in schedules if t.get("name") in farm_tasks(farm, schedules, s)
+            and not downloaded_today("task", t["name"]) and downloaded_today("task-gave-up", t["name"])]
+
+
+def given_up_lines(farm: str, config, s: dict) -> list[str]:
+    """Which stations are missing in the monitor because of them."""
+    from . import batches, groups, runlog
+    from .datadays import names_text
+
+    out, yesterday = [], (dt.date.today() - dt.timedelta(days=1)).isoformat()
+    for task in given_up(farm, config.schedules, s):
+        units = [(site, station) for _, site, text in batches.rows_of(task)
+                 for station in runlog.expand(text, groups.for_site(site, config, s))]
+        names = [station for site, station in units
+                 if not runlog.is_filled(raw_folder(config.download_path, site, s), station, yesterday)]
+        if names or not units:          # else somebody downloaded them by hand
+            out.append(f"⚠ 定时任务“{task['name']}”今天重试后仍然没有下载到"
+                       + (f"（测定站 {names_text(names)}）" if names else "") + "，先用已有的数据监控。")
+    return out
 
 
 def covers_yesterday(last: str) -> bool:
@@ -284,14 +352,18 @@ def still_waiting(farm: str, sites: list[str], schedules: list[dict], s: dict,
     """What the farm still waits for today before it is monitored ([] = monitor now).
     With `task`, a scheduled download just finished: the other tasks of the farm;
     without, a download in the window: the other sites of the farm. `got`: the sites that were
-    just downloaded, also when that was for old days, which mark_downloaded() does not record."""
+    just downloaded, also when that was for old days, which mark_downloaded() does not record.
+    What failed at its last try of today (mark_gave_up) is not waited for."""
+    def over(kind: str, name: str) -> bool:
+        return downloaded_today(kind, name, day) or downloaded_today(f"{kind}-gave-up", name, day)
+
     if task:
         return [f"定时任务“{t}”" for t in farm_tasks(farm, schedules, s)
-                if t != task and not downloaded_today("task", t, day)]
+                if t != task and not over("task", t)]
     here, paused = sites_of(farm, sites, s), paused_sites(schedules)
     if not paused.issuperset(here):   # a farm that is paused as a whole is downloaded by hand: wait for all of it
         here = [site for site in here if site not in paused]
-    return [f"站点“{site}”" for site in here if site not in got and not downloaded_today("site", site, day)]
+    return [f"站点“{site}”" for site in here if site not in got and not over("site", site)]
 
 
 def waiting_text(farm: str, waiting: list[str]) -> str:

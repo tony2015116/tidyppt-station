@@ -976,3 +976,125 @@ def test_the_folder_links_stay_in_a_narrow_window(appdata, monkeypatch):
     assert out["原始数据"] and out["监控结果"], out
     assert out["sites"] == "5 个站点，5 个还没下载"
     assert opened == ["原始数据", "监控结果"]
+
+
+def test_settings_survive_a_damaged_file(appdata):
+    from tidyppt_station import settings
+
+    settings.use_own_folder()
+    settings.save({**settings.load(), "farms": {"二区": "一场"}, "batch_starts": {"b": "2026-12-01"}})
+    file = settings.folder() / "station.json"
+    for damaged in (file.read_text(encoding="utf-8")[:40], "", "\0" * 50, "[]"):
+        file.write_text(damaged, encoding="utf-8")
+        s = settings.load()
+        assert s["farms"] == {"二区": "一场"} and s["batch_starts"] == {"b": "2026-12-01"}
+    settings.save(s)
+    assert settings._read(file)["farms"] == {"二区": "一场"} and not list(file.parent.glob("*.new"))
+    file.unlink()           # on purpose: from the beginning
+    assert settings.load()["farms"] == {}
+
+
+def test_only_one_window(appdata, monkeypatch):
+    import subprocess
+    import sys
+    import threading
+    import time
+
+    from tidyppt_station import settings, single
+
+    settings.use_own_folder()
+    code = "from tidyppt_station import settings, single; settings.use_own_folder(); print(single.first() or single.ask())"
+    start = lambda: subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60).stdout.strip()  # noqa: E731
+    try:
+        assert start() == "True" and single.first() and not single.asked()      # the first one has ended
+        shown = []
+
+        def window():
+            while not shown:
+                if single.asked():
+                    shown.append(1)
+                time.sleep(0.05)
+
+        thread = threading.Thread(target=window, daemon=True)
+        thread.start()
+        assert start() == "shown" and shown
+        timer = threading.Timer(3, single.release)      # closed while the other one waits
+        timer.start()
+        assert start() in ("first", "True")
+        timer.join()
+    finally:
+        single.release()
+
+
+def test_farm_is_monitored_without_a_task_that_failed_all_day(appdata, monkeypatch):
+    from tidypptsdd import cli as sdd_cli
+    from tidypptsdd.config import Config, Profile
+
+    from tidyppt_station import cli, farmtask, retry, settings
+
+    settings.use_own_folder()
+    tasks = [{"name": n, "time": "07:30", "profile": p, "locations": x, "browser": "edge", "download_path": ""}
+             for n, p, x in (("早", "一场", "101"), ("晚", "二区", "201-203"))]
+    config = Config(profiles=[Profile(name="一场"), Profile(name="二区")], active_profile="一场",
+                    download_path=str(appdata / "data"), schedules=tasks)
+    config.save()
+    settings.save({**settings.load(), "farms": {"二区": "一场"}})
+    codes, monitored, again = [], [], []
+    monkeypatch.setattr(sdd_cli, "main", lambda argv: codes.pop(0))
+    monkeypatch.setattr(retry, "plan", lambda *a: again.pop(0))
+    monkeypatch.setattr(settings, "monitor_farm", lambda root, farm, *a, **k: monitored.append(farm))
+
+    def run(name, site, code, more="", tried=0):
+        codes.append(code)
+        again.append(more)
+        extra = ["--retry", str(tried)] if tried else []
+        cli.run(["run", "--log", name, "--profile", site, "--locations", "1", *extra])
+        again.clear()
+        return sdd_cli.log_path(name).read_text(encoding="utf-8")
+
+    run("早", "一场", 0)
+    assert "定时任务“晚”" in run("早", "一场", 0) and not monitored
+    run("晚", "二区", 2, "08:30")
+    assert not monitored                                    # tried again later
+    assert "“晚”今天重试后仍然没有下载到（测定站 201-203）" in run("晚", "二区", 2, tried=3)
+    assert monitored == ["一场"]
+    assert settings.still_waiting("一场", ["一场", "二区"], tasks, settings.load()) == []
+    run("早", "一场", 0)                                     # nor does another task wait for it
+    assert monitored == ["一场"] * 2
+    # 按场定时: no site could be downloaded (no passwords)
+    entry = farmtask.make_entry("全场", "07:30", "一场", [{"profile": "一场", "locations": "101"}], "edge")
+    config.schedules = [entry]
+    config.save()
+    for more, count in (("08:30", 2), ("", 3)):
+        again.append(more)
+        assert cli.run(["run", "--log", "全场", farmtask.FARM_ARG, "全场"]) == 2 and len(monitored) == count
+
+
+def test_nothing_of_yesterday_is_an_alert(appdata):
+    import datetime as dt
+
+    import pandas as pd
+    from tidypptsdm.datasets import load_example
+
+    from tidyppt_station import results, settings
+
+    settings.use_own_folder()
+    raw = appdata / "data" / "一场" / "原始数据"
+    d = load_example("nedap").astype({"location": str})
+    at = pd.to_datetime(d["visit_time"])
+    at += pd.Timestamp(dt.date.today() - dt.timedelta(days=1)) - at.dt.normalize().max()       # the last day is yesterday
+    day, yesterday = at.dt.strftime("%Y-%m-%d"), str(dt.date.today() - dt.timedelta(days=1))
+    d["visit_time"] = at.dt.strftime("%Y-%m-%d %H:%M:%S")
+    for (station, date), g in d[(day < yesterday) & (at > at.max() - pd.Timedelta(days=9))].groupby(["location", day]):
+        _csv(raw / "NonEmptyCSVs" / station / f"location{station}_{date}data_{yesterday}download.csv", g.to_csv(index=False))
+
+    def alert():
+        result = settings.monitor_farm(appdata / "data", "一场", ["一场"], settings.load(), print)
+        return [row for row in results.of_run(result)["rows"] if yesterday in row[-1]]
+
+    (level, _, who, _, what, why), = alert()
+    assert (level, who, what) == ("警告", "101 等 2 台", "数据没下载到") and "补下后重新监控" in why
+    for station in ("101", "102"):      # the site was asked and has nothing of both
+        _csv(raw / "EmptyCSVs" / station / f"location{station}_{yesterday}data_{dt.date.today()}download.csv", "a,b\n")
+    (level, *_, what, _), = alert()
+    assert (level, what) == ("严重", "全天没有访问")

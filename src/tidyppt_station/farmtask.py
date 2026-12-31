@@ -201,9 +201,12 @@ def run(argv: list[str], tried: int = 0) -> int:
     if code and log_name == args.task and not again:
         notify_failure(args.task, ended, tried)
     result = 0
-    if (done_sites and not args.no_monitor and s["monitor_after_download"]
-            and not (tried and not needs_monitor(farm, ended))):
-        result = _monitor(farm, done_sites[0], args.config, log_name, append=True, after_download=True, how="自动",
+    gave_up = code == 2 and log_name == args.task and not again     # the last try: the farm is monitored without it
+    if gave_up:
+        settings.mark_gave_up(args.task, list(sites))
+    if (not args.no_monitor and s["monitor_after_download"]
+            and (gave_up or done_sites and not (tried and not needs_monitor(farm, ended)))):
+        result = _monitor(farm, (done_sites or list(sites))[0], args.config, log_name, append=True, after_download=True, how="自动",
                           got=done_sites)
     if any(more.later for more, _ in fills):
         handle, log = sdd_cli._open_log(log_name, append=True)

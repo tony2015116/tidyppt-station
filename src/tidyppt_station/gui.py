@@ -32,7 +32,7 @@ from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
 from . import (alertlog, alerttasks, batches, export, groups, guide, later, notify, results, runlog, runstats, scale,
-               settings, theme, update)
+               settings, single, theme, update)
 from .datepick import date_field
 from .progress import ProgressTable
 from .statspage import StatsPage
@@ -817,8 +817,20 @@ class StationApp(sdd_gui.App):
         self.today, self.runs_seen = dt.date.today(), self.runs_stamp()
         root.after(30_000, self.tick)
 
+    def come_forward(self):
+        """The program was started again: show this window instead of a second one."""
+        root = self.root
+        if root.state() in ("iconic", "withdrawn"):
+            root.deiconify()
+        root.lift()
+        root.attributes("-topmost", True)       # above the others, also when Windows keeps the focus
+        root.after(300, lambda: root.attributes("-topmost", False))
+        root.focus_force()
+
     def show_doing(self):
         """What the program is doing now, in the tag at the top: also seen from the other pages."""
+        if single.asked():
+            self.come_forward()
         busy = [text for text, on in (
             (f"下载中 {self.percent()}".strip(), str(self.start_button.cget("state")) == "disabled"),
             ("监控中", self.monitor.busy), ("处理警报中", self.alerts.busy)) if on]
@@ -1697,6 +1709,8 @@ class StationApp(sdd_gui.App):
         if waiting:
             self.append(settings.waiting_text(farm, waiting))
             return None
+        for text in settings.given_up_lines(farm, self.config, self.station):
+            self.append(text)
         if self.monitor.exporting:
             self.append("正在导出合并数据，导出完再运行数据监控。")
             self.monitor.monitor_next = site
@@ -2182,4 +2196,6 @@ def main() -> None:
     from tidypptsdd._tkcheck import setup_tcl_tk
 
     setup_tcl_tk()
-    run_gui()
+    settings.use_own_folder()
+    if single.may_open():
+        run_gui()
