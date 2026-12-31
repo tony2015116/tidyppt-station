@@ -16,10 +16,10 @@ from .runstats import DOWNLOAD, MONITOR, NAMES, STATES
 from .skins import Tags
 
 COLORS = {"ok": "day_ok", "late": "day_late", "fail": "day_fail", "off": "day_off", None: "day_none",
-          "part": "day_part", "miss": "day_fail", "empty": "day_empty"}     # in theme.C
+          "part": "day_part", "miss": "day_fail", "empty": "day_empty", "wait": "day_wait"}     # in theme.C
 RANGES = ((7, "近7天"), (30, "近30天"), (90, "近90天"))
 TAGS = {"成功": "Ok", "已补上": "Info", "失败": "Bad", "没运行": "Muted",
-        "完成": "Ok", "部分": "Warn", "没有": "Bad", "监控过": "Ok", "要再监控": "Warn", "没监控": "Bad"}
+        "完成": "Ok", "部分": "Warn", "等今天下载": "Info", "没有": "Bad", "监控过": "Ok", "要再监控": "Warn", "没监控": "Bad"}
 RUN, DATA = "run", "data"
 MODES = ((RUN, "按运行日期"), (DATA, "按数据日期"))
 ALL = "全部批次"
@@ -32,7 +32,7 @@ TABLES = {
             ("失败最多的测定站", 260)),
 }
 
-DATA_COLUMNS = (("数据日期", 104), ("数据下载", 80), ("应有", 60), ("有数据", 60), ("无数据", 60), ("缺", 50), ("数据监控", 90),
+DATA_COLUMNS = (("数据日期", 104), ("数据下载", 100), ("应有", 60), ("有数据", 60), ("无数据", 60), ("缺", 50), ("数据监控", 90),
                 ("缺的测定站", 400))
 SECONDS = 1.5           # about what one file takes
 
@@ -125,7 +125,7 @@ class DayCells:
                       anchor="e", tags="tell")
 
     def words(self, day, kind: str, state) -> str:
-        return self.NAMES[kind][state] or "没有记录"
+        return (self.NAMES[kind][state] or "没有记录") + (day.monitored if kind == MONITOR else "")
 
     def draw(self):
         self.canvas.delete("all")
@@ -254,7 +254,7 @@ class Grid(DayCells):
                 self.text(218, middle, f"{len(group)} 台", "small", "muted")
             if first.missing:
                 self.text(268, middle, f"{'每台' if len(group) > 1 else ''}缺 {first.missing} 天", "bold", "bad")
-            elif any(first.days):
+            elif "ok" in first.days or "empty" in first.days:
                 self.text(268, middle, "齐了", "small", "muted")
             for i, state in enumerate(first.days):
                 self.pill(left + i * step + gap, y + side, left + (i + 1) * step - gap, y + tall - side, COLORS[state], 3)
@@ -314,7 +314,10 @@ class DataPart:
     def draw_legend(self):
         canvas, grid, x = self.legend, self.grid, 0
         canvas.delete("all")
-        for state, text in (("ok", "有数据"), ("empty", "无数据（也算有）"), ("miss", "缺"), (None, "不用下载")):
+        for state, text in (("ok", "有数据"), ("empty", "无数据（也算有）"), ("miss", "缺"),
+                            ("wait", datadays.FILES["wait"]), (None, "不用下载")):
+            if state == "wait" and not (self.result and any(d.to_come for d in self.result.days)):
+                continue
             n = round(11 * grid.scale)
             key = ("legend", COLORS[state], theme.C[COLORS[state]])
             if key not in grid.images:
@@ -350,7 +353,9 @@ class DataPart:
             return f"只看 {self.day}：" + (f"缺 {stations} 台" if missing else "不缺数据"), bool(missing)
         if missing:
             return f"{stations} 台测定站缺数据，一共缺 {len(missing)} 个文件", True
-        return "数据都齐了" if any(d.download for d in self.result.days) else "还没有数据", False
+        if not any(d.ok + d.empty for d in self.result.days):
+            return "还没有数据", False
+        return "数据都齐了" + ("，昨天的等今天下载" if self.result.days[-1].to_come else ""), False
 
     def export_rows(self) -> tuple[list, list]:
         """The titles and the rows of 导出表格 for 测定站明细: a line for each station."""
@@ -579,7 +584,7 @@ class StatsPage:
         self.data.draw()
         for sorter in self.sorters:
             sorter.again()
-        self.note.set("按定时任务里的测定站统计，手动和自动下载的都算。空格 = 始测以前、结测以后，或第一份数据以前。")
+        self.note.set("按定时任务里的测定站统计，手动和自动下载的都算。灰格 = 始测以前、结测或暂停以后，或第一份数据以前。")
         missing = False
         if self.data.result is None:
             self.head_text.set("正在统计…" if self.farm.get() else "先在“设置”页签保存站点并选数据文件夹")

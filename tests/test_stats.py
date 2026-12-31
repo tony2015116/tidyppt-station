@@ -495,6 +495,23 @@ def test_stats_page(farm, monkeypatch, tmp_path, typed):
     assert [r["how"] for r in runlog.read() if r["kind"] == "download" and not r["task"]] == ["手动", "手动"]
 
 
+def test_when_it_was_monitored(farm):
+    farm.good(6, 5, 1)
+    farm.monitor(4, how="手动")
+    farm.records.append({**farm.records[-1], "at": at(4, "00:20:00"), "how": "自动"})
+    farm.monitor(3, ok=False, reason="x")
+    for hour in range(4):
+        farm.monitor(0, how="手动")
+        farm.records[-1]["at"] = at(0, f"1{hour}:05:00")
+    told = {d.day: (d.monitor, d.monitored) for d in farm.result(7).days}
+    assert told[day(5)] == ("ok", "，09:00 自动")
+    assert told[day(4)] == ("ok", " 2 次：00:20 自动、09:00 手动")
+    assert told[day(3)] == ("late", f"，{day(1)[5:]} 09:00 自动")
+    assert told[day(0)] == ("ok", " 4 次：10:05 手动 … 13:05 手动")
+    farm.records = [r for r in farm.records if r["at"] < at(2)]
+    assert farm.result(7).days[3].monitored == "，09:00 自动"          # failed
+
+
 # ---------------------------------------------------------------- 按数据日期
 
 def data_days(farm, days=5, batch="", now=NOW, **station):
@@ -562,8 +579,14 @@ def test_paused_and_not_yet_due(farm):
     farm.good(4, 3, 2, 1)
     early = NOW.replace(hour=6)             # today's download is still to come
     r = data_days(farm, now=early)
-    assert data_states(r)[0] == ["ok"] * 4 + [None] and r.days[-1].monitor is None
+    assert data_states(r)[0] == ["ok"] * 4 + ["wait"] and r.days[-1].monitor is None
+    assert [s.days[-1] for s in r.stations] == ["wait"] * 4 and not r.missing() and r.count("数据下载")["ok"] == 4
+    # a station that is not tested any more does not wait
+    ended = data_days(farm, now=early, batch_ends={"batch2": day(3)})
+    assert [s.days[-1] for s in ended.stations] == ["wait", "wait", None, None]
     assert data_days(farm).days[-1].download == "miss"
+    farm.file("一场", "101", day(1), day(0))             # one is there already, the others are not
+    assert [s.days[-1] for s in data_days(farm, now=early).stations] == ["ok", "wait", "wait", "wait"]
     farm.config.schedules[0]["paused"] = day(1)
     farm.config.schedules[1]["paused"] = day(1)
     assert data_days(farm).days[-1].download is None and not data_days(farm).missing()
