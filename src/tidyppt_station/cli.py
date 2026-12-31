@@ -48,6 +48,8 @@ def _monitor(farm: str | None, site: str | None, config_file: str | None, log_na
         if not config.download_path or not farm:
             log("数据监控：还没有设置数据文件夹或站点，不运行监控。")
             return 3
+        for text in settings.given_up_lines(farm, config, s):
+            log(text)
         lines: list[str] = []
         result = settings.monitor_farm(config.download_path, farm, sites, s, runlog.tee(log, lines), config=config)
         runlog.monitor_done(how, farm, lines, *settings.monitored_days(result), ok=result is not None)
@@ -138,6 +140,10 @@ def _run_site(argv: list[str], tried: int = 0) -> int:
     if task and code in (1, 2) and not again:
         notify_failure(task, ended, tried)
     if code not in (0, 1):   # 2: nothing was downloaded (no password, no site, ...)
+        if task and not again:      # the last try: the farm is monitored without it
+            settings.mark_gave_up(task, [site])
+            if monitor and config.profile(site) is not None:
+                _monitor(None, args.profile, args.config, args.log, append=True, after_download=True, how="自动")
         return code
     _mark_downloaded(args)
     farm, result = settings.farm_of(site, settings.load()), 0
@@ -292,9 +298,12 @@ def main(argv: list[str] | None = None) -> int:
     settings.use_own_folder()
     _use_our_window()
     if not argv:
-        from .gui import run_gui
+        from . import single
 
-        run_gui()
+        if single.may_open():
+            from .gui import run_gui
+
+            run_gui()
         return 0
     if sys.stdout is None:  # windowed exe: argparse needs somewhere to print
         sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")

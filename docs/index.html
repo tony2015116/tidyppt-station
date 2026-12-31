@@ -24,7 +24,7 @@
 <header class="hero"><div class="wrap">
   <div>
     <img class="logo" src="img/icon.svg" alt="tidyppt-station 图标：绿底白猪和曲线" width="72" height="72">
-    <span class="tag">测定站一站式软件 · Windows · 0.3.24</span>
+    <span class="tag">测定站一站式软件 · Windows · 0.3.25</span>
     <h1>测定站的三件日常工作，放进一个程序</h1>
     <p class="lede">删除系统关注警报、逐台逐天下载 CSV、生成采食和体重监控报告。装好就能用，不需要安装 R 或 Python。</p>
     <div class="btns">
@@ -123,7 +123,7 @@
         <li>顶部显示这个场的每个站点今天是否已下载（✓ 已下载 / ○ 还没下载 / ○ 定时已暂停）。</li>
         <li><b>监控设置</b>（点标题可以收起）：监控天数、低采食阈值、站采食下降报警、个体采食骤降、未识别报警、停机报警（3 小时）和体重秤报警（4%，这两项填 0 = 不检查）、站号位数、测定站类型、监控到哪天、测定日期，表格格式选 Excel 或 CSV。</li>
         <li><b>站号位数</b>（默认 2）：测定站编号末尾几位是栏里的站号，前面是栋号。<code>201</code> 是 2 栋 1 号，<code>1201</code> 是 12 栋 1 号；编号规则不同时在这里改。</li>
-        <li><b>猪只登记 → 离场猪…</b>：死亡、淘汰或转出的猪写进名单后不再报警。</li>
+        <li><b>猪只登记 → 离场猪…</b>：死亡、淘汰或转出的猪写进名单后不再报警。每行写耳标号和离场日期，如 <code>414707 2025-11-20 淘汰</code>；写了日期，这个耳标以后给新猪用时，新猪照常报警。</li>
         <li><b>换站的猪</b>：转栏、调到别的测定站的猪自动认出来，不用登记。这头猪算在现在的测定站，报告首页的“换站的猪”列出它去过哪几台站、哪天换的、换站前后各吃多少。见<a href="results.html#moved">换站的猪</a>。</li>
         <li><b>猪只登记 → 换耳标…</b>：掉了耳标、补打新耳标的猪，每补打一次写一行，新旧耳标号按一头猪算。见<a href="results.html#retag">换耳标登记</a>。</li>
         <li><b>导出合并数据…</b>：把全场各测定站、各天的数据合并成 CSV，给 R 包 tidypptsda 或 Excel 用。见<a href="#export">导出合并数据</a>。</li>
@@ -330,7 +330,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
     <tbody>
       <tr><td>config.json</td><td>站点、密码（Windows 加密）、分组、定时任务</td></tr>
       <tr><td>monitor.json</td><td>数据监控的设置</td></tr>
-      <tr><td>station.json</td><td>所属场、全场下载完自动监控、各批次的测定日期、外观、界面大小、通知、窗口大小</td></tr>
+      <tr><td>station.json</td><td>所属场、全场下载完自动监控、各批次的测定日期、各站点的分组、外观、界面大小、通知、窗口大小。<code>station.备份.json</code> 是它的备份，文件损坏时自动使用</td></tr>
       <tr><td>监控结果\</td><td>每个场最近一次监控的警报，显示在“数据监控”页签</td></tr>
       <tr><td>下载记录\</td><td>每个站点、每个定时任务最近一次下载完成的日期</td></tr>
       <tr><td>运行记录.jsonl</td><td>每次下载和监控的结果，“运行统计”从这里统计</td></tr>
@@ -355,7 +355,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
   <details><summary>Windows 提示“Windows 已保护你的电脑”？</summary>
     <p>程序没有数字签名，第一次运行安装程序时会这样提示。点“更多信息”，再点“仍要运行”。</p></details>
   <details><summary>下载完了为什么没有自动监控？</summary>
-    <p>勾选“全场下载完自动监控”后，要等这个场的所有站点（或所有定时任务）今天都下完才监控。运行日志会写“今天还差站点……”。不想等可以在数据监控页签直接点“运行监控”。</p></details>
+    <p>勾选“全场下载完自动监控”后，要等这个场的所有站点（或所有定时任务）今天都下完才监控。运行日志会写“今天还差站点……”。某个任务当天重试完仍然没有下载到时不再等它，先用已有的数据监控，并写明缺哪些测定站。不想等可以在数据监控页签直接点“运行监控”。</p></details>
   <details><summary>监控提示有测定站没有放进监控？</summary>
     <p>同一个场的两个站点出现了相同的测定站编号。程序无法区分是哪台测定站，所以先不放进这些测定站。请检查两个站点的测定站设置，或把它们分到不同的场。</p></details>
   <details><summary>能不能不显示浏览器窗口？</summary>
@@ -365,7 +365,7 @@ tidyppt-station.exe monitor --farm 一场           <span class="c"># 只运行�
 </div></section>
 
 <footer><div class="wrap">
-  <span>tidyppt-station 0.3.24 · 测定站一站式软件</span>
+  <span>tidyppt-station 0.3.25 · 测定站一站式软件</span>
   <span><a href="https://github.com/tony2015116/tidyppt-station">GitHub</a> · <a href="https://github.com/tony2015116/tidyppt-station/releases">下载</a> · <a href="https://github.com/tony2015116/tidyppt-station/issues">反馈问题</a></span>
 </div></footer>
 
