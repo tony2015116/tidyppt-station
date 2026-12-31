@@ -125,7 +125,7 @@ class DayCells:
                       anchor="e", tags="tell")
 
     def words(self, day, kind: str, state) -> str:
-        return self.NAMES[kind][state] or "没有记录"
+        return (self.NAMES[kind][state] or "没有记录") + (day.monitored if kind == MONITOR else "")
 
     def draw(self):
         self.canvas.delete("all")

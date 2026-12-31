@@ -495,6 +495,23 @@ def test_stats_page(farm, monkeypatch, tmp_path, typed):
     assert [r["how"] for r in runlog.read() if r["kind"] == "download" and not r["task"]] == ["手动", "手动"]
 
 
+def test_when_it_was_monitored(farm):
+    farm.good(6, 5, 1)
+    farm.monitor(4, how="手动")
+    farm.records.append({**farm.records[-1], "at": at(4, "00:20:00"), "how": "自动"})
+    farm.monitor(3, ok=False, reason="x")
+    for hour in range(4):
+        farm.monitor(0, how="手动")
+        farm.records[-1]["at"] = at(0, f"1{hour}:05:00")
+    told = {d.day: (d.monitor, d.monitored) for d in farm.result(7).days}
+    assert told[day(5)] == ("ok", "，09:00 自动")
+    assert told[day(4)] == ("ok", " 2 次：00:20 自动、09:00 手动")
+    assert told[day(3)] == ("late", f"，{day(1)[5:]} 09:00 自动")
+    assert told[day(0)] == ("ok", " 4 次：10:05 手动 … 13:05 手动")
+    farm.records = [r for r in farm.records if r["at"] < at(2)]
+    assert farm.result(7).days[3].monitored == "，09:00 自动"          # failed
+
+
 # ---------------------------------------------------------------- 按数据日期
 
 def data_days(farm, days=5, batch="", now=NOW, **station):

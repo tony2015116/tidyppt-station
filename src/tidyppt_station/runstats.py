@@ -55,6 +55,7 @@ class Day:
     fail: int | None = None
     alerts: int | None = None
     note: str = ""
+    monitored: str = ""                  # when, and by hand or not, for the mouse over the day
 
 
 @dataclass
@@ -96,6 +97,19 @@ def summary(result: Result, kind: str) -> str:
 
 def short(day: str) -> str:
     return day[5:]
+
+
+def moment(run: dict) -> str:
+    """'07:50 自动'"""
+    return f"{run['at'][11:16]} {'手动' if run['how'] == '手动' else '自动'}"
+
+
+def times(runs: list[dict]) -> str:
+    """When the monitors of a day ran: all of up to three, else the first and the last."""
+    if len(runs) == 1:
+        return f"，{moment(runs[0])}"
+    texts = [moment(run) for run in runs]
+    return f" {len(runs)} 次：" + ("、".join(texts) if len(runs) < 4 else f"{texts[0]} … {texts[-1]}")
 
 
 def join(items, limit: int = 6) -> str:
@@ -334,9 +348,10 @@ class _Farm:
         plan = self.plan(day.day)
         if done := [r for r in here if r["ok"]]:
             day.monitor, day.alerts = "ok", done[-1].get("alerts")
+            day.monitored = times(done)
             return None
         if day.day <= self.since and not here and self.report_of(day.day):
-            day.monitor = "ok"
+            day.monitor, day.monitored = "ok", "（按报告推算，没有记下时间）"
             return None
         if here:
             state, reason = "fail", here[-1]["reason"]
@@ -349,6 +364,7 @@ class _Farm:
         later = next((r for r in self.monitors if r["ok"] and r["at"][:10] > day.day
                       and r.get("from") and r["from"] <= data <= r["to"]), None)
         day.monitor = "late" if later else state
+        day.monitored = f"，{short(later['at'][:10])} {moment(later)}" if later else times(here) if here else ""
         now = (f"{short(later['at'][:10])} {'手动' if later['how'] == '手动' else '自动'}补上" if later
                else "还没补上，下次监控时补" if self.monitored_again(data) else "还没补上，请手动运行监控")
         return Row(day.day, MONITOR, "全场", "", "", reason, now, day.monitor)
