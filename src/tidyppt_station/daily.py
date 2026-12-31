@@ -414,24 +414,30 @@ class Feed(Board):
         groups = [("全场", self.found["farm"], True), *((house_name(h["name"]), h["days"], False) for h in self.found["houses"])]
         one = max(self.LEAST, (width - left - 4) / (3 * len(groups) + 1))
         wide, bottom = left + one * (3 * len(groups) + 1) + 4, head + self.ROW * len(days)
-        right = lambda x, i: x + (i + 1) * one - 9  # noqa: E731
+        middle = lambda x, i: x + (i + 0.5) * one  # noqa: E731
         self.box(left, 2, left + 4 * one, bottom, "head")
         for j in range(len(days)):
             self.rule(0, head + self.ROW * j, wide - 4, head + self.ROW * j)
         starts, x = [], left
         for name, rows, farm in groups:
             starts.append(x)
+            cells = [[] for _ in range(3 + farm)]
             for j, row in enumerate(rows[:len(days)]):
-                y, font = head + self.ROW * (j + 0.5), "text" if j else "bold"
+                font = "text" if j else "bold"
                 if row is None:
                     continue
                 have, due, pigs, kg, each = row
                 values = [f"{kg:,.1f}", f"{pigs:,}", "–" if each is None else f"{each:.2f}"] if have else ["–"] * 3
                 if farm:
-                    self.text(right(x, 0), y, f"{have}/{due}", font if have == due else "bold",
-                              "text" if have == due else "warn", "e")
+                    cells[0].append((j, f"{have}/{due}", font if have == due else "bold", "text" if have == due else "warn"))
                 for i, value in enumerate(values, farm):
-                    self.text(right(x, i), y, value, font, anchor="e")
+                    cells[i].append((j, value, font, "text"))
+            for i, column in enumerate(cells):
+                # The widest number stands in the middle, below the title; the others end where it ends.
+                most = max((int(canvas.tk.call("font", "measure", self.fonts[font], value)) for _, value, font, _ in column if value != "–"), default=0)
+                for j, value, font, ink in column:
+                    at, anchor = (middle(x, i), "center") if value == "–" else (middle(x, i) + most / 2 / self.scale, "e")
+                    self.text(at, head + self.ROW * (j + 0.5), value, font, ink, anchor)
             x += one * (3 + farm)
         # what stays when it is scrolled, over the rest
         self.box(0, 0, wide, head, "page", tags="head")
@@ -442,8 +448,8 @@ class Feed(Board):
             self.text(x + one * len(columns) / 2, 14, name, "title", anchor="center", tags="head")
             self.rule(x + 8, 27, x + one * len(columns) - 8, 27, "line", tags="head")
             for i, (title, unit) in enumerate(columns):
-                self.text(right(x, i), 38, title, "small", "label", "e", tags="head")
-                self.text(right(x, i), 52, unit, "small", "muted", "e", tags="head")
+                self.text(middle(x, i), 38, title, "small", "label", "center", tags="head")
+                self.text(middle(x, i), 52, unit, "small", "muted", "center", tags="head")
             if x > left:
                 self.rule(x, 4, x, bottom)
         self.rule(0, head, wide - 4, head, tags="head")

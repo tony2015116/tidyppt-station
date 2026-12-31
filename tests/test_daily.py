@@ -170,6 +170,10 @@ def test_the_pages(appdata):
             out["stays"] = before, feed.canvas.coords(title)[1] - feed.canvas.canvasy(0), feed.canvas.canvasy(0)
             app.set_zoom(1.0)
             pages(app)
+            boxes = [(feed.canvas.itemcget(i, "text"), feed.canvas.bbox(i)) for i in feed.canvas.find_all()
+                     if feed.canvas.type(i) == "text"]
+            out["column"] = [[box for text, box in boxes if text in some][:n] for some, n in (
+                (("采食总量",), 1), (("kg",), 1), ([f"{d[3]:,.1f}" for d in summary()["daily"]["farm"]], 75))]
             out["across"] = feed.bars[0].winfo_ismapped()
             view.show(summary(houses=9, days=5))
             pages(app)
@@ -198,6 +202,10 @@ def test_the_pages(appdata):
     assert out["w106"].endswith("没有下载到。") and "请检查体重秤" in out["w107"]
     assert out["all"] == 75
     assert {"全场", "3 栋", "71/72", "2,200.5", "950", "2.31"} <= set(out["feed"])
+    (title,), (unit,), numbers = out["column"]     # one below the other; the numbers end at the same place
+    middle = lambda box: (box[0] + box[2]) / 2  # noqa: E731
+    assert middle(unit) == pytest.approx(middle(title), abs=2) and len({box[2] for box in numbers}) <= 2
+    assert (min(b[0] for b in numbers) + numbers[0][2]) / 2 == pytest.approx(middle(title), abs=2)
     first, now, scrolled = out["stays"]
     assert scrolled > 100 and now == pytest.approx(first, abs=2)
     assert not out["across"] and out["many"] == (1, 0)
