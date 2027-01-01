@@ -32,7 +32,7 @@ from tidypptsdm import gui as sdm_gui
 
 from ._version import __version__
 from . import (alertlog, alerttasks, batches, export, groups, guide, later, notify, results, runlog, runstats, scale,
-               settings, single, theme, update)
+               settings, single, theme, update, zone)
 from .datepick import date_field
 from .progress import ProgressTable
 from .statspage import StatsPage
@@ -778,7 +778,7 @@ class MonitorPanel(sdm_gui.App):
     @staticmethod
     def _monitor_args(s: dict) -> dict:
         return {**sdm_gui.App._monitor_args(s), "test_dates": s.get("test_dates"),
-                "not_downloaded": s.get("not_downloaded")}
+                "not_downloaded": s.get("not_downloaded"), "time_zone": zone.for_data()}
 
 
 class StationApp(sdd_gui.App):
@@ -846,6 +846,8 @@ class StationApp(sdd_gui.App):
     def tick(self):
         """Twice a minute: a new day has begun, or a scheduled task has run meanwhile."""
         try:
+            zone.refresh()
+            self.show_clock()
             self.new_day()
             seen = self.runs_stamp()
             if seen != self.runs_seen:
@@ -908,6 +910,51 @@ class StationApp(sdd_gui.App):
         self.nav_zoom.show()
         self.station["zoom"] = zoom
         settings.save(self.station)
+
+    # ------------------------------------------------------------------ 时区
+    def show_clock(self):
+        self.clock.set(f"现在 {dt.datetime.now():%m-%d %H:%M}")
+
+    def show_zone(self):
+        self.zones = zone.choices()
+        self.zone_box.configure(values=list(self.zones))
+        self.zone_box.set(next(text for text, value in self.zones.items() if value == zone.name))
+        self.show_clock()
+
+    def set_zone(self):
+        """时区 was chosen: from now on everything goes by this clock, the daily tasks too."""
+        from tkinter import messagebox
+
+        chosen = self.zones[self.zone_box.get()]
+        self.zone_box.selection_clear()
+        if chosen == zone.name:
+            return
+        if self.before_fill or self.monitor.busy or self.alerts.busy or str(self.start_button.cget("state")) == "disabled":
+            self.show_zone()
+            messagebox.showinfo("没有改时区", "正在下载、监控或处理警报，请等它完成后再改时区。", parent=self.root)
+            return
+        zone.use(chosen)
+        self.station["zone"] = chosen
+        settings.save(self.station)
+        self.show_zone()
+        problems = self.renew_tasks()
+        self.new_day()                  # it may be another day there
+        self.stats.refresh()
+        if problems:
+            messagebox.showwarning("有定时任务没有改", "这些定时下载任务仍按原来的时区运行，请在“定时下载任务…”里逐个重新保存：\n\n"
+                                   + "\n".join(problems), parent=self.root)
+
+    def renew_tasks(self) -> list[str]:
+        """Each daily task in Windows again, at its time on the chosen clock. Returns what went wrong."""
+        from . import farmtask
+
+        problems = []
+        for entry in self.config.schedules if os.name == "nt" else []:
+            try:
+                (farmtask.register if farmtask.is_farm_task(entry) else sdd_gui.register_schedule)(entry)
+            except (RuntimeError, ValueError, OSError, KeyError) as error:
+                problems.append(f"{entry.get('name')}：{error}")
+        return problems
 
     # ------------------------------------------------------------------ light and dark
     def toggle_look(self):
@@ -1145,6 +1192,16 @@ class StationApp(sdd_gui.App):
         ttk.Label(row, text="外观").pack(side="left", padx=(0, 24))
         for text, value in (("跟随系统", "system"), ("浅色", "light"), ("深色", "dark")):
             ttk.Radiobutton(row, text=text, value=value, variable=self.look, command=self.set_look).pack(side="left", padx=(0, 12))
+
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(6, 0))
+        ttk.Label(row, text="时区").pack(side="left", padx=(0, 24))
+        self.zone_box = ttk.Combobox(row, state="readonly", width=26, height=16)
+        self.zone_box.pack(side="left")
+        self.zone_box.bind("<<ComboboxSelected>>", lambda e: self.set_zone())
+        self.clock = self.tk.StringVar()
+        ttk.Label(row, textvariable=self.clock, style="Muted.TLabel").pack(side="left", padx=(12, 0))
+        self.show_zone()
 
         box = section("定时任务", 2, 1)
         ttk.Label(box, textvariable=self.task_count).pack(anchor="w")

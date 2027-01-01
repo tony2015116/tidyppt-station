@@ -16,7 +16,7 @@ import threading
 from tidypptsdd import gui as sdd_gui
 from tidypptsdd import schedule
 
-from . import theme
+from . import theme, zone
 
 PREFIX = sdd_gui.ALERT_TASK_PREFIX
 OLD_FOLDER = "tidypptsdd"      # the tasks of tidypptsdd.exe
@@ -41,8 +41,8 @@ def parse(text: str) -> list[dict]:
         browser = re.search(r"--browser (\w+)", row.get("arguments") or "")
         tasks.append({"name": row["name"], "folder": row["folder"].strip("\\"), "profile": row["name"][len(PREFIX):],
                       "minutes": _minutes(row.get("interval") or ""), "browser": browser[1] if browser else "edge",
-                      "paused": row.get("state") == "Disabled", "next": row.get("next") or "",
-                      "last": row.get("last") or ""})
+                      "paused": row.get("state") == "Disabled", "next": zone.shown(row.get("next") or ""),
+                      "last": zone.shown(row.get("last") or "")})
     return tasks
 
 

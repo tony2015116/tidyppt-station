@@ -25,7 +25,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import batches, groups, runlog, runstats, settings
+from . import batches, groups, runlog, runstats, settings, zone
 from .runstats import DOWNLOAD, MONITOR
 
 STATES = ("ok", "part", "miss")
@@ -187,7 +187,7 @@ def compute(root: str, farm: str, config, s: dict, records: list[dict], days: in
                 except OSError:           # replaced just now
                     pass
         out.stations.append(Station(station, site, name, states))
-    done = [(r["from"], r["to"], dt.datetime.fromisoformat(r["at"]).timestamp()) for r in records
+    done = [(r["from"], r["to"], zone.moment(r)) for r in records
             if r["kind"] == "monitor" and r.get("ok") and r.get("farm") == farm and r.get("from")]
     for day in out.days:
         if day.to_come:

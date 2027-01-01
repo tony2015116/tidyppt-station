@@ -40,12 +40,14 @@ def next_time(done: int, now: dt.datetime | None = None) -> dt.datetime | None:
 def task_xml(at: dt.datetime, command: list[str]) -> str:
     from tidypptsdd import schedule
 
+    from . import zone
+
     trigger = f"""<TimeTrigger>
-      <StartBoundary>{at:%Y-%m-%dT%H:%M:%S}</StartBoundary>
-      <EndBoundary>{at:%Y-%m-%d}T23:59:59</EndBoundary>
+      <StartBoundary>{zone.stamp(at)}</StartBoundary>
+      <EndBoundary>{zone.stamp(at.replace(hour=23, minute=59, second=59))}</EndBoundary>
       <Enabled>true</Enabled>
     </TimeTrigger>"""
-    xml = re.sub(r"<CalendarTrigger>.*?</CalendarTrigger>", lambda m: trigger,
+    xml = re.sub(r"<CalendarTrigger>.*</CalendarTrigger>", lambda m: trigger,
                  schedule.task_xml(f"{at:%H:%M}", command), flags=re.S)
     return xml.replace("<Settings>", "<Settings>\n    <DeleteExpiredTaskAfter>PT0S</DeleteExpiredTaskAfter>", 1)
 
