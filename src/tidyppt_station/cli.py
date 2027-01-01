@@ -254,6 +254,11 @@ def check(out: str) -> int:
 def _check_monitor(out: str, lines: list[str], ok: bool) -> int:
     import tempfile
 
+    from . import zone
+
+    problem = zone.works()
+    lines.append(f"ERROR time zones: {problem}" if problem else "time zones: ok")
+    ok = ok and not problem
     try:
         from tidypptsdm.datasets import write_example
 

@@ -39,7 +39,7 @@ RAW, RESULTS = "原始数据", "监控结果"
 CATCH_UP_DAYS = 30        # a daily download also fetches what is missing in the days before (tidypptsdd: 7)
 DEFAULTS = {"monitor_after_download": True, "farms": {}, "monitor_farm": "", "monitor_settings_open": True,
             "batch_starts": {}, "batch_ends": {}, "look": "system", "zoom": 1.0, "notify": True, "window": {},
-            "site_groups": {}}
+            "site_groups": {}, "zone": ""}
 
 
 def folder() -> Path:
@@ -71,7 +71,7 @@ def use_own_folder() -> None:
 
     from tidypptsdd.config import Config
 
-    from . import groups
+    from . import groups, zone
 
     old_config = downloader.config_path()
     downloader.APP_NAME = APP_NAME            # config.json, logs, 系统关注历史.csv
@@ -84,6 +84,8 @@ def use_own_folder() -> None:
     sdm_gui.SETTINGS_FILE = folder() / "monitor.json"
     _done = True
     copy_old_settings(old_config, old_monitor)
+    zone.patch(schedule)
+    zone.use(load()["zone"])     # the clock of everything from here on
 
 
 def copy_old_settings(old_config: Path, old_monitor: Path) -> None:
@@ -397,7 +399,7 @@ def monitor_farm(root, farm: str, sites: list[str], s: dict, log, config=None) -
     from tidypptsdm import gui as sdm_gui
     from tidypptsdm._zh import FileSink, TeeSink, open_log, run_zh
 
-    from . import batches
+    from . import batches, zone
 
     files, clashes = farm_files(root, farm, sites, s)
     if clashes:
@@ -414,7 +416,7 @@ def monitor_farm(root, farm: str, sites: list[str], s: dict, log, config=None) -
     handle = open_log(out)  # tidypptsdm.log in the results folder, as tidypptsdm does
     sink = TeeSink(LogSink(log), FileSink(handle) if handle else None)
     try:
-        args = sdm_gui.App._monitor_args({**sdm_gui.DEFAULTS, **m})
+        args = {**sdm_gui.App._monitor_args({**sdm_gui.DEFAULTS, **m}), "time_zone": zone.for_data()}
         return run_zh(files, out, sink, format=m.get("format", "xlsx"), test_dates=dates,
                       not_downloaded=not_downloaded(root, farm, sites, s), **args)
     except Exception as error:  # noqa: BLE001 - a scheduled run only leaves the log
