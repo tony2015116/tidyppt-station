@@ -78,16 +78,36 @@ def refresh() -> None:
         _set = text
 
 
+def _c_libraries() -> list:
+    """Every C library in this process. The exe can have two, that of Windows and a copy in its own
+    folder, and ctypes.CDLL("ucrtbase") need not be the one that Python tells the time with."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.K32EnumProcessModules.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+    modules, size = (wintypes.HMODULE * 4096)(), wintypes.DWORD()
+    if not kernel.K32EnumProcessModules(kernel.GetCurrentProcess(), modules, ctypes.sizeof(modules), ctypes.byref(size)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    found, path = [], ctypes.create_unicode_buffer(32768)
+    for module in modules[:size.value // ctypes.sizeof(wintypes.HMODULE)]:
+        kernel.GetModuleFileNameW(module, path, len(path))
+        if path.value.lower().endswith("\\ucrtbase.dll"):
+            found.append(ctypes.CDLL(path.value, handle=module))
+    return found
+
+
 def _set_clock(text: str) -> None:
     global _ahead
     if os.name == "nt":
-        import ctypes
-
         _time.localtime()               # the C library reads TZ at the first use, later only when told to
         before = os.environ.get("TZ")
         if text:
             os.environ["TZ"] = text
-        ctypes.CDLL("ucrtbase")._tzset()
+        for library in _c_libraries():
+            library._tzset()
         if text:                        # not for the browser and the other programs started from here
             if before is None:
                 del os.environ["TZ"]
